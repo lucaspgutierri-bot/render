@@ -96,8 +96,9 @@ REACH=5.0        # no vehicle reaches farther than this from its centre
 # half width, half length, wheelbase, acceleration, top speed, reverse, steering, brakes, seats, name
 CAR=(HALF_W,HALF_L,2.65,4.85,22,-6,.575,12.2,4,'carro')
 SPECS=[CAR,(.42,1.05,1.45,7.4,27,-2,.62,13.0,2,'moto'),(1.25,4.7,5.6,2.9,16,-4,.7,8.5,9,'ônibus'),
-    (1.15,3.0,3.6,3.7,17,-3.5,.55,2.6,4,'barco'),(1.3,4.4,0,6.5,26,-7,0,6.5,4,'helicóptero')]
-MOTO,BUS,BOAT,HELI=1,2,3,4
+    (1.15,3.0,3.6,3.7,17,-3.5,.55,2.6,4,'barco'),(1.3,4.4,0,6.5,26,-7,0,6.5,4,'helicóptero'),
+    (1.04,2.8,3.5,5.4,25,-5,.56,11.4,4,'ambulância')]
+MOTO,BUS,BOAT,HELI,AMBULANCE=1,2,3,4,5
 SKY=60.0         # highest a helicopter goes
 HIGH=2.5         # above this nothing on the street touches it
 DECKS=[Box(QUAY[0],(QUAY[1]+QUAY[2])/2,0,QUAY[3],(QUAY[2]-QUAY[1])/2),Box(PAD[0],PAD[1],0,PAD[2],PAD[2])]
@@ -193,6 +194,7 @@ class LaneCar(Body):
         self.push=[0.0,0.0]
         self.stun=0
         self.anger=0.0
+        self.out=False       # the driver is in the street (drivers.py)
         self.wait=0.0
         self.honk=0
         self.heal()
@@ -264,6 +266,9 @@ class LaneCar(Body):
             self.stun-=dt
             self.speed=toward(self.speed,0,9*dt)
             if self.stun<.7:self.horn(sim,2.6)
+            return
+        if self.out:
+            self.speed=0
             return
         if self.fire:return
         phase=(seconds-12*self.axis)%24
@@ -496,7 +501,9 @@ class DriveCar(Body):
             else:ox,oz=other.velocity()
             force=hypot(vx-ox,vz-oz)
             if force>1.1:
-                if isinstance(other,LaneCar):other.hit(sim,force,x,z,vx-ox,vz-oz)
+                if isinstance(other,LaneCar):
+                    other.hit(sim,force,x,z,vx-ox,vz-oz)
+                    if sim.on_crash and self.seat:sim.on_crash(other,self.seat,force)
                 elif not other.wreck:
                     other.hurt(sim,force,x,z)
                     other.push=[other.push[0]+vx*.5,other.push[1]+vz*.5]
@@ -658,7 +665,7 @@ class Scene:
         self.refresh(sim)
         self.obstacles=[]
         for c in sim.traffic:
-            stuck=bool(c.wreck or c.fire or c.stun>0)
+            stuck=bool(c.wreck or c.fire or c.stun>0 or c.out)
             self.obstacles.append((c.box.x,c.box.z,c.box.rx,c.box.rz,stuck))
         for c in sim.patrols:self.obstacles.append((c.box.x,c.box.z,c.box.rx,c.box.rz,False))
         for c in sim.low():
@@ -688,7 +695,7 @@ class Scene:
     def refresh(self,sim):
         self.people=[(w.x,w.z) for w in sim.crowd if w.state not in (1,5)]
         self.people+=[(p['x'],p['z']) for p in self.world.online.values() if p['car']<0 and p['down']<=0 and not p['level']]
-        self.people+=[(o.x,o.z) for o in sim.officers if o.down<=0]
+        self.people+=[(o.x,o.z) for o in sim.officers if o.down<=0]+[(d.x,d.z) for d in sim.out if d.state!=1]
 
 class Mobility:
     def __init__(self):
@@ -702,6 +709,8 @@ class Mobility:
         self.routine=None
         self.patrols=[]     # police cars and officers belong to tools/crime.py
         self.officers=[]
+        self.out=[]         # drivers who left their cars, from tools/drivers.py
+        self.on_crash=None  # called with the car of the traffic, the player and the force
         self.on_strike=None  # called with the driver after somebody is run over
         self.events=[]
         self.serial=0
@@ -749,12 +758,14 @@ class Mobility:
         return False
 
     def slide(self,world,body,dt):
-        """Move a thrown body until friction or a wall stops it."""
+        """Move a thrown body until friction, a wall or a car stops it."""
         vx,vz=body.v
         if abs(vx)+abs(vz)<.1:return
+        # Whoever starts against a car, such as the one that blew up, may still leave it.
+        out=not self.blocked(body.x,body.z)
         for _ in range(3):
             x,z=body.x+vx*dt/3,body.z+vz*dt/3
-            if world.blocked(x,z):
+            if world.blocked(x,z) or (out and self.blocked(x,z)):
                 vx=vz=0
                 break
             body.x,body.z=x,z
@@ -764,7 +775,7 @@ class Mobility:
     def run_over(self,scene,b,car):
         vx,vz=car.velocity()
         struck=False
-        for w in self.crowd:
+        for w in self.crowd+self.out:
             if w.state not in (1,5) and b.touches(w.x,w.z,.32):
                 w.strike(self,vx,vz)
                 struck=True
@@ -810,7 +821,7 @@ class Mobility:
             p=world.online[n]
             d=max(.1,hypot(p['x']-x,p['z']-z))
             world.knock(p,(p['x']-x)/d*7,(p['z']-z)/d*7)
-        for w in self.crowd:
+        for w in self.crowd+self.out:
             d=max(.1,hypot(w.x-x,w.z-z))
             if d<6.5 and w.state not in (1,5):w.strike(self,(w.x-x)/d*(9-d),(w.z-z)/d*(9-d))
         for p in world.online.values():
@@ -847,7 +858,7 @@ class Mobility:
             car.seat=''
             car.speed=car.steer=0
             car.brake=True
-            message='Afaste-se!' if car.fire else 'Carro estacionado.' if car.kind==0 else f'Você saiu do {car.spec[9]}.' if car.kind!=MOTO else 'Moto estacionada.'
+            message='Afaste-se!' if car.fire else 'Carro estacionado.' if car.kind==0 else f"Você saiu {'da' if car.kind==AMBULANCE else 'do'} {car.spec[9]}." if car.kind!=MOTO else 'Moto estacionada.'
         else:
             if name in car.riders:car.riders.remove(name)
             message='Você desceu.'
@@ -878,7 +889,7 @@ class Mobility:
         if not driver:
             world.crime.tell(car.seat,f'{name} entrou de passageiro.')
             return f'Você vai de passageiro com {car.seat}.'
-        return ('Boa viagem!','Segure firme!','Siga as marcas e pare nos pontos.','Boa navegação! E lança a linha.','Espaço sobe, C desce.')[car.kind]
+        return ('Boa viagem!','Segure firme!','Siga as marcas e pare nos pontos.','Boa navegação! E lança a linha.','Espaço sobe, C desce.','Dirija com cuidado: tem gente esperando.')[car.kind]
 
     def advance(self,world,dt,now):
         self.age+=dt

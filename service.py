@@ -5,7 +5,7 @@ and wait at the counter. The worker fetches each thing and hands it over. Whoeve
 complain to the boss: each fair complaint costs part of the pay and the third one costs the job.
 """
 import math,random
-from plan import STORES,KINDS,ROOMS
+from plan import STORES,KINDS,ROOMS,SUITE
 
 ORDERS=5             # served in one shift
 PATIENCE=42.0
@@ -60,7 +60,7 @@ class Service:
         if why:return why
         if self.w.firms.short(j):return 'A loja está sem estoque.'
         if j in self.shifts:return f'{self.worker(j)} já está atendendo aqui.'
-        if p['gig'] or p['work']>=0:return 'Termine o outro trabalho antes.'
+        if p['gig'] or p['work']>=0 or p['duty']:return 'Termine o outro trabalho antes.'
         self.shifts[j]=dict(name=name,queue=[],served=0,angry=0,gone=0.0,wait=1.0,tips=0,quick=0,done=0,part=0)
         p['work']=j
         return 'Você está atendendo. Siga a marca e entregue no balcão.'
@@ -104,6 +104,7 @@ class Service:
                 if self.shifts.get(j) is s and s['queue'] and s['queue'][0] is o:o['step']+=1
                 return ''
             return self.w.scenes.work(name,'atender',text,1.6 if o['step'] else 1.1,done,gesture='mexer')
+        if self.w.medic.exam(j,o,name):return 'Ouça o paciente e escolha o tratamento.'
         s['queue'].pop(0)
         s['done']+=1
         s['served']+=max(1,4-int(o['t']/9))
@@ -211,7 +212,7 @@ class Service:
                 if p:p['work']=-1
                 continue
             sx,sz=STORES[j][:2]
-            inside=abs(p['x']-sx)<6 and -4.7<p['z']-sz<4.8 and not p['level']
+            inside=abs(p['x']-sx)<6 and -4.7<p['z']-sz<4.8 and not p['level'] or p['level']>=SUITE and self.w.floors.centre(p['level'])==STORES[j][:2]
             s['gone']=0 if inside else s['gone']+dt
             if s['gone']>30:
                 self.user(s['name'])['fired'][KINDS[j]]=self.day()

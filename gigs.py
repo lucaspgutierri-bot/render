@@ -50,6 +50,7 @@ class Gigs:
         if kind=='patrulha' and u['ficha']:return 'A polícia só contrata quem tem a ficha limpa.'
         if kind=='fiscal' and not u['diploma']:return 'Exige diploma Técnico. Estude na Faculdade, em uma livraria.'
         if p['work']>=0:return 'Termine o atendimento antes.'
+        if p['duty']:return 'Encerre o plantão antes.'
         if u['heat']>=1:return 'Ninguém contrata alguém procurado pela polícia.'
         b=block(sx,sz)
         doors=[(x,z+6.4) for x,z,*_ in STORES]

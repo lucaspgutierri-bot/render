@@ -207,6 +207,7 @@ class Holdup:
         if p['hp']>0:return
         p.update(hurt=6.0,down=7.5,v=[0.0,0.0],fall=p['a']+math.pi,armed=False,hands=False,task=None,shift=None,gesture='',duration=0,by=by,msg='Você caiu. A ambulância está vindo.',seq=p['seq']+1)
         self.w.mobility.emit('scream',p['x'],p['z'],1,0,sum(map(ord,name)))
+        self.w.medic.fall(name)
         if by:self.w.cases.add('agressao','rua',-1,p['x'],p['z'],name,by,not self.w.online[by]['mask'])
 
     def hospital(self,name):
@@ -220,7 +221,9 @@ class Holdup:
         u['cash']-=fee
         x,z=STORES[j][0]+1.2,STORES[j][1]+1.6
         u.update(x=x,z=z)
-        p.update(x=x,z=z,level=0,a=0,msg=f'Você acordou em {STORES[j][2]} • curativo {fee} EC',seq=p['seq']+1)
+        p.update(x=x,z=z,level=0,a=0)
+        room=self.w.medic.admit(name,j)
+        p.update(msg=f"Você acordou em {STORES[j][2]}{', '+room if room else ''} • curativo {fee} EC",seq=p['seq']+1)
         self.w.save()
 
     # ------------------------------------------------------------- the menu

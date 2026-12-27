@@ -15,7 +15,8 @@ EYES=[['Castanho escuro','24120a'],['Castanho','3b1d0c'],['Mel','7a4e1c'],['Verd
 BEARDS=[['Sem barba',0],['Por fazer',.35],['Curta',.75],['Cheia',1.15]]
 # label, price, colour, pattern, second colour
 # patterns: 0 plain, 1 stripes, 2 checks, 3 jacket, 4 two blocks, 5 emblem
-# A sixth value is the cut. Tops: 1 long sleeves. Bottoms: 1 shorts, 2 skirt. Meshes: human.py, option wear.
+# A sixth value is the cut. Tops: 1 long sleeves, 2 none. Bottoms: 1 shorts, 2 skirt, 3 none (underwear).
+# Shoes have only three values; a fourth means barefoot. Meshes: human.py, option wear.
 TOPS=[['Camiseta verde',0,'1c5a55',0,'ffffff'],['Camiseta terracota',0,'8c3f35',0,'ffffff'],['Camiseta areia',0,'d8d2c4',0,'ffffff'],
       ['Listrada marinheiro',45,'e8e6dc',1,'20355a'],['Listrada pôr do sol',45,'e0803c',1,'7a2636'],['Emblema EcoCoin',60,'173f38',5,'caf76d'],
       ['Emblema Aurora',60,'2d2f58',5,'ffb35c'],['Xadrez lenhador',85,'9c2f2a',2,'1a1a1d'],['Xadrez azul',85,'3d6c95',2,'e3ddcc'],
@@ -23,13 +24,14 @@ TOPS=[['Camiseta verde',0,'1c5a55',0,'ffffff'],['Camiseta terracota',0,'8c3f35',
       ['Jaqueta preta',220,'1b1b1e',3,'8f8f94',1],['Jaqueta mostarda',190,'b9822a',3,'2b2b30',1],
       ['Camisa azul-marinho',80,'1a2a48',5,'c9a24a'],
       ['Manga longa verde',65,'2f5d4e',0,'ffffff',1],['Manga listrada',75,'e8e6dc',1,'7a2636',1],['Moletom cinza',95,'6d7278',5,'ffb35c',1],
-      ['Manga longa preta',65,'1d1d20',0,'ffffff',1]]
+      ['Manga longa preta',65,'1d1d20',0,'ffffff',1],['Nenhuma',0,'23272c',0,'ffffff',2]]
 PANTS=[['Jeans escuro',0,'1d2c42',0,'ffffff'],['Calça cáqui',0,'6b5c43',0,'ffffff'],['Jeans claro',60,'5f7f9e',0,'ffffff'],
        ['Calça preta',70,'17181a',0,'ffffff'],['Moletom com faixa',80,'2a2d33',1,'f2efe6'],['Moletom vinho',80,'5c2030',1,'e9c98f'],
        ['Calça branca',95,'cfcac0',0,'ffffff'],['Bermuda jeans',55,'3d5a7d',0,'ffffff',1],['Bermuda cáqui',55,'8a7a58',0,'ffffff',1],
-       ['Bermuda preta',60,'1b1c1f',0,'ffffff',1],['Saia azul',65,'27406b',0,'ffffff',2],['Saia vinho',65,'6b2338',0,'ffffff',2],['Saia xadrez',80,'7c2f2c',2,'20242c',2]]
+       ['Bermuda preta',60,'1b1c1f',0,'ffffff',1],['Saia azul',65,'27406b',0,'ffffff',2],['Saia vinho',65,'6b2338',0,'ffffff',2],['Saia xadrez',80,'7c2f2c',2,'20242c',2],
+       ['Nenhuma (cueca)',0,'1d2024',0,'ffffff',3]]
 SHOES=[['Tênis preto',0,'20201f'],['Bota de couro',0,'56402c'],['Tênis branco',70,'c9c7c0'],['Tênis vermelho',75,'a32b22'],
-       ['Tênis azul',75,'2b56a0'],['Tênis limão',90,'9dbf3a']]
+       ['Tênis azul',75,'2b56a0'],['Tênis limão',90,'9dbf3a'],['Nenhum',0,'000000',1]]
 EXTRAS=[['Nada',0,'000000',0],['Óculos',50,'18181a',1],['Óculos escuros',90,'0c0c0d',2],['Boné verde',60,'1f5a45',3],
         ['Boné vermelho',60,'a02c26',3],['Gorro cinza',55,'5b6066',4],['Gorro mostarda',55,'b9822a',4],['Boné azul-marinho',60,'16233c',3]]
 BODIES=['Masculino','Feminino']
@@ -48,6 +50,10 @@ def setup(user,name):
     for have,items in zip(closet,SLOTS[CLOSET:]):
         have+=[i for i,item in enumerate(items) if item[1]==0 and i not in have]
     user.setdefault('styled',False)
+    # The body is chosen once. Who already had a character keeps it.
+    user.setdefault('fixed',user['styled'])
+
+def bare(user):return TOPS[user["look"][6]][5:]==[2]
 
 def wear(world,name,look):
     """Validates, charges and applies. None only closes the welcome screen."""
@@ -58,6 +64,7 @@ def wear(world,name,look):
     if not isinstance(look,list) or len(look)!=len(SLOTS):return ''
     for v,items in zip(look,SLOTS):
         if type(v) is not int or not 0<=v<len(items):return ''
+    if u['fixed'] and look[:CLOSET]!=u['look'][:CLOSET]:return 'Corpo e rosto são escolhidos só ao criar o personagem.'
     new=[(k,v) for k,v in enumerate(look[CLOSET:]) if v not in u['closet'][k]]
     price=sum(SLOTS[CLOSET+k][v][1] for k,v in new)
     if new:
@@ -68,7 +75,10 @@ def wear(world,name,look):
         for k,v in new:u['closet'][k].append(v)
         world.life.add(u,{4:8})
     same=look==u['look']
+    # A blouse just chosen is worn, also by who had taken the old one off.
+    if look[6]!=u['look'][6]:p['shirt']=u['shirt']=True
     u['look']=look
+    u['fixed']=True
     world.prison.disguise(name)
     if look[0]==1:p['shirt']=u['shirt']=True
     at=world.life.place(p)

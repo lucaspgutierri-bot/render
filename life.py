@@ -122,7 +122,7 @@ class Life:
         if p['cam']>=0:return 'cam',p['cam']
         if self.w.cinema.at(p):return 'sala',0
         if self.w.justice.at(p):return 'tribunal',0
-        if p['level']>=SUITE:return 'quarto',self.w.data['accounts'][p['name']]['hotel']['at']
+        if p['level']>=SUITE:return ('quarto',0) if self.w.floors.spot(p) else None
         if self.w.prison.inside(p):return ('prisao',0) if self.w.data['accounts'][p['name']]['jail']>0 else None
         if p['armed']:
             j=self.w.holdup.at(p)
@@ -162,11 +162,11 @@ class Life:
         if what=='tribunal':return self.w.justice.menu(name)
         if what=='assalto':return self.w.holdup.menu(name,i)
         if what=='cam':return dict(id=f'c{i}',title=f'Câmera {i+1} • {CAMS[i][5]}',hint='Câmeras',rows=[['cam_mais','Próxima câmera',''],['cam_menos','Câmera anterior',''],['cam_sair','Sair das câmeras','']])
-        if what=='quarto':return self.w.hotel.menu(name)
+        if what=='quarto':return self.w.floors.menu(name)
         if what=='porta':return dict(id=f'p{i}',title='Casa de '+self.w.data['lots'][i]['owner'],hint='Porta trancada',rows=crime.rows(name,what,i))
         if what=='shop':
             kind=KINDS[i]
-            sub=self.w.firms.menu(name,i) or self.w.town.menu(name,i) or self.w.cases.menu(name,i)
+            sub=self.w.firms.menu(name,i) or self.w.town.menu(name,i) or self.w.cases.menu(name,i) or self.w.medic.menu(name,i) or self.w.hotel.visits(name,i)
             if sub:return sub
             lv=self.level(u,kind)
             rows+=self.w.service.rows(name,i)
@@ -175,7 +175,7 @@ class Life:
             firm=self.w.firms.rows(name,i)
             if firm and firm[0][0]=='gerir':rows+=firm
             stay=self.w.hotel.rows(name,i)
-            rows+=stay+[[k,g[0],f'{self.price(k,g[1],i)} EC'] for k,g in GOODS[kind].items() if len(stay)<2]+self.w.town.links(kind)
+            rows+=self.w.medic.rows(name,i)+stay+[[k,g[0],f'{self.price(k,g[1],i)} EC'] for k,g in GOODS[kind].items() if len(stay)<2]+self.w.town.links(kind)
             if kind=='fashion':rows.append(['provador','Provar e comprar roupas','Ver peças'])
             if firm and firm[0][0]!='gerir':rows+=firm       # what is for sale keeps its number
             if i==COURT_AT:rows.append(['forum','Entrar no Fórum',self.w.justice.t and 'Julgamento hoje' or 'Visita'])
@@ -292,10 +292,16 @@ class Life:
             served=self.w.service.act(name,what,i)
             if served is not None:return served
             if what=='forum' and i==COURT_AT and not p['carry']:return self.w.justice.visit(name)
+            if what[:5]=='cura_':return self.w.medic.treat(name,what,i)
+            if what[:7]=='plantao' or what=='internacao':return self.w.medic.act(name,what,i) or ''
             firm=self.w.firms.act(name,what,i)
             if firm is not None:
                 self.w.save()
                 return firm
+        if kind=='quarto':
+            text=self.w.floors.act(name,what)
+            self.w.save()
+            return text
         hotel=self.w.hotel.act(name,what,kind,i)
         if hotel is not None:
             self.w.save()
@@ -606,7 +612,7 @@ class Life:
                 p['busy']=max(0,p['busy']-dt)
                 if p['busy']==0:
                     p['x'],p['z']=p['back']
-                    p.update(back=None,msg='Você acordou descansado.',seq=p['seq']+1)
+                    p.update(back=None,msg='Você acordou descansado.' if not self.w.medic.bed(name) else 'Curativo feito. Aperte R para receber alta.',seq=p['seq']+1)
             s=p['shift']
             if s:
                 s['t']+=dt
@@ -623,4 +629,4 @@ class Life:
         return dict(fit=self.w.decor.snapshot(name),needs=[round(n) for n in u['needs']],mood=round(self.mood(u)),menu=self.menu(name),
             shift={k:s[k] for k in ('kind','rounds','round','score','last','t','zone','width','speed')} if s else None,
             sick=u['sick'],wish=WISHES[u['wish']%len(WISHES)][1],done=u['done'],level=1+sum(u['jobs'].values())//60,food=u['food'],
-            asleep=p['busy']>0,fresh=not u['styled'],closet=u['closet'],talk=p['talk'],said=p['said'])
+            asleep=p['busy']>0,fresh=not u['styled'],fixed=u['fixed'],closet=u['closet'],talk=p['talk'],said=p['said'])
