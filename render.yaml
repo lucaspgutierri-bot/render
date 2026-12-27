@@ -1,0 +1,28 @@
+services:
+  - type: web
+    name: ecocoin-life-2
+    runtime: python
+    plan: free
+    region: virginia
+    buildCommand: python --version
+    startCommand: python server.py
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.8
+      - key: PYTHONUNBUFFERED
+        value: "1"
+      - key: ECO_ONLINE
+        value: "1"
+      - key: ECO_ORIGINS
+        value: https://ecocoin-life-2.vercel.app
+      - key: ECO_STORE
+        value: https://ecocoin-life-2.vercel.app/api/cidade
+      - key: ECO_MODERADOR
+        sync: false
+      - key: ECO_KEY
+        sync: false
+      - key: ECO_ADMIN_SENHA
+        sync: false
+      - key: ECO_GOOGLE
+        value: ""

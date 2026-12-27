@@ -1,0 +1,296 @@
+"""Street grid in metres. Run before exporting after changing this file."""
+from pathlib import Path
+import json
+
+CENTRES=[(5,-2),(-55,-2),(65,-2),(5,-52),(-55,-52),(65,-52),(-55,48),(5,48),(65,48)]
+LOTS=[(x+d,z) for x,z in CENTRES[:4] for d in (-5,5,-15,15)]
+DEPOTS=[(x-9,z+6) for x,z in CENTRES[:4]]
+DEPOTS[0]=(-4,4)
+STREETS_X=[-85,-25,35,95]
+STREETS_Z=[-87,-37,13,63]
+NAMES=[
+    'Padaria Sol','Mercado Maré','Café Aurora','Oficina Sul','Clínica','Farmácia','Bistrô','Livraria','Ateliê',
+    'Hotel Farol','Correios','Banco','Escola','Pousada','Galeria','Museu','Restaurante','Florista',
+    'Marina','Prefeitura','Teatro','Armazém','Sorveteria','Academia','Ótica','Posto Médico','Praia Clube']
+STORES=[]
+for i,(x,z) in enumerate(CENTRES):
+    for j in range(3):
+        STORES.append([x+(j-1)*16,z-24,NAMES[i*3+j],1+(i*5+j*3)%4])
+# Promenades and the square leave enough room for public activities.
+for i,(x,z) in enumerate(CENTRES[4:]):
+    for j in range(3):
+        STORES.append([x+(j-1)*16,z-2,['Cinema','Café Central','Delegacia','Papelaria','Hotel Azul','Lanchonete','Esportes','Oceano','Marcenaria','Cantina','Loja Verde','Confeitaria','Jardim','Pastelaria','Restaurante Mar'][i*3+j],2+(j+i)%3])
+BENCHES=[(x+d,z-13) for x,z in CENTRES for d in (-11,11)]
+TREES=[(x+d,z-15) for x,z in CENTRES for d in (-20,-11,11,20)]
+TREES+=[(x+d,z+1) for x,z in CENTRES for d in (-22,22)]
+LIGHTS=[(x+d,z+8.5) for x,z in CENTRES for d in (-18,0,18)]
+LIGHTS+=[(x+5.4,z+d) for x in STREETS_X for z in STREETS_Z[:-1] for d in (14,35)]
+KINDS="cafe market cafe garage clinic market cafe books fashion lobby office office books lobby gallery gallery cafe garden lobby office cinema market cafe gym market clinic gym cinema cafe police books lobby cafe gym gallery garage cafe garden cafe garden cafe cafe".split()
+assert len(KINDS)==len(STORES)
+ROOMS=[]
+for kind in KINDS:
+    fixtures=[['counter',0,-1.8,3.6,.95],['cabinet',0,-4.45,5.1,.61]]
+    if kind=='police':
+        # The cell takes the back right corner. Prisoners are held by its bars.
+        ROOMS.append(fixtures+[['bars',4.3,-1.2,3.0,.1],['barside',2.8,-2.75,.1,3.0],['cot',5.25,-3.3,.8,1.9],
+            ['sofa',-3.92,1.52,2.62,1.4],['plant',-5.33,3.84,.69,.69],['plant',5.33,3.84,.69,.69]])
+        continue
+    for d in (-1,1):
+        fixtures+=[['plant',d*5.33,3.84,.69,.69]]
+        if kind in ('market','books','garden'):
+            fixtures+=[['shelf',d*3.66,z,2.88,.73] for z in (-2.15,.16,2.47)]
+        elif kind in ('cafe','lobby','office','clinic'):
+            fixtures+=[['table' if kind=='cafe' else 'sofa',d*3.92,z,2.62,1.4] for z in (-1.74,1.52)]
+        elif kind=='garage':
+            fixtures+=[['bench',d*4.3,z,2.4,1.13] for z in (-2.2,1.85)]
+        elif kind=='fashion':
+            fixtures+=[['rack',d*3.83,z,2.5,.8] for z in (-1.95,.1,2.15)]
+        elif kind=='gym':
+            fixtures+=[['treadmill',d*3.81,z,1.21,2.2] for z in (-1.95,1.45)]
+        elif kind=='cinema':
+            fixtures+=[['seats',d*3.83,z,3.3,1] for z in (-.6,1.28,3.1)]
+        else:
+            fixtures+=[['sculpture',d*3.83,z,1.3,1.3] for z in (-1.95,1.53)]
+    ROOMS.append(fixtures)
+POLICE=KINDS.index('police')
+
+# ---- the house. Metres from the lot centre; the street is towards +z.
+# A line is a wall: x0,z0,x1,z1,thickness,build stage and openings [from,to,bottom,top,kind].
+# Kinds: door (hinged leaf), arch (free passage), window. The first door is the entrance.
+HIGH=2.75       # ceiling
+RISE=3.1        # distance between floors of an apartment building
+HOUSE=[-4.3,-6.5,4.3,2.3]
+LINES=[
+    [-4.3,2.3,4.3,2.3,.18,3,[[.8,2.7,.95,2.15,'window'],[3.7,4.9,0,2.15,'door'],[6.2,7.8,1.15,2.15,'window']]],
+    [-4.3,-6.5,4.3,-6.5,.18,2,[[.9,2.3,1.15,2.15,'window'],[4.0,4.6,1.6,2.15,'window'],[6.4,7.7,1.05,2.15,'window']]],
+    [-4.3,-6.5,-4.3,2.3,.18,2,[[5.5,7.3,.95,2.15,'window']]],
+    [4.3,-6.5,4.3,2.3,.18,2,[[.9,2.2,1.05,2.15,'window'],[3.6,4.1,1.5,2.15,'window']]],
+    [1.1,-2.0,1.1,2.3,.12,3,[[.7,2.9,0,2.35,'arch']]],
+    [-4.3,-2.0,4.3,-2.0,.12,3,[[3.2,4.6,0,2.35,'arch']]],
+    [-4.3,-3.25,4.3,-3.25,.12,3,[[1.8,2.8,0,2.12,'door'],[3.8,4.8,0,2.12,'door'],[6.0,7.0,0,2.12,'door']]],
+    [-1.1,-6.5,-1.1,-3.25,.12,3,[]],
+    [1.1,-6.5,1.1,-3.25,.12,3,[]],
+]
+def solids(lines,names):
+    """Doors [x,z,width,name,axis] and collision boxes [x,z,half width,half depth,build stage] of a plan.
+    Axis 0 is a door in a wall along x, axis 1 in a wall along z."""
+    doors,walls=[],[]
+    for x0,z0,x1,z1,t,stage,holes in lines:
+        along=x1!=x0
+        at,end=0,(x1-x0) if along else (z1-z0)
+        for a,b,y0,y1,kind in holes+[[end,end,0,0,'']]:
+            if kind=='window':continue
+            if a-at>.01:
+                m=(at+a)/2
+                h=(a-at)/2
+                walls.append([x0+m,z0,h,t/2,stage] if along else [x0,z0+m,t/2,h,stage])
+            if kind=='door':
+                m=(a+b)/2
+                doors.append([round(x0+m,3) if along else x0,z0 if along else round(z0+m,3),round(b-a,3),names[len(doors)],0 if along else 1])
+            at=b
+    return doors,walls
+DOORS,WALLS=solids(LINES,['Porta de casa','Quarto','Banheiro','Quarto 2'])
+ZONES=[['sala',-4.3,-2.0,1.1,2.3],['cozinha',1.1,-2.0,4.3,2.3],['corredor',-4.3,-3.25,4.3,-2.0],
+       ['quarto',-4.3,-6.5,-1.1,-3.25],['banheiro',-1.1,-6.5,1.1,-3.25],['quarto2',1.1,-6.5,4.3,-3.25]]
+LIFT=[-4.2,-2.62]       # lift doors at the end of the corridor
+# id: models as name,x,z,quarter turns,height,box width,box depth. A zero box does not block.
+ITEMS={
+    'cama':[['bed',-3.18,-5.5,1,0,2.1,1.68],['nightstand',-4.0,-4.42,1,0,.4,.44]],
+    'cozinha':[['kitchen',3.9,-.53,-1,0,.66,2.74],['fridge',3.88,1.25,-1,0,.72,.74]],
+    'chuveiro':[['shower',.52,-5.88,0,0,1.0,1.02],['toilet',-.62,-6.02,0,0,.42,.72],['vanity',-.77,-4.62,1,0,.5,.9]],
+    'tv':[['tv',-2.9,-1.7,0,0,1.8,.44]],
+    'estante':[['bookshelf',.86,1.62,-1,0,.34,1.0]],
+    'planta':[['plant',-3.85,-1.05,0,0,.36,.36]],
+    'sofa':[['sofa',-2.9,1.62,2,0,2.15,.92],['coffee_table',-2.9,.2,0,0,1.05,.55]],
+    'mesa':[['dining',2.12,1.22,1,0,1.3,1.35]],
+    'guarda_roupa':[['wardrobe',-3.36,-3.63,2,0,1.72,.6]],
+    'escrivaninha':[['desk',1.5,-4.95,1,0,.7,1.25]],
+    'cama2':[['bed_single',3.16,-5.85,-1,0,2.04,1.1]],
+    'lavadora':[['washer',3.9,-2.62,-1,0,.62,.62]],
+    'tapete':[['rug',-2.9,.1,0,0,0,0]],
+    'quadro':[['picture',1.1,-3.19,0,1.55,0,0],['picture',-4.2,-5.5,1,1.75,0,0]],
+    'luminaria':[['floor_lamp',-1.35,1.92,0,0,.3,.3]],
+}
+FULL=['cama','cozinha','chuveiro','tv','sofa','mesa','guarda_roupa','cama2','estante','tapete','quadro','luminaria','planta','escrivaninha']
+# ---- other plans for houses. Same outer box and front as the first one. Buildings only use the first.
+SUITE_PLAN=[
+    LINES[0],
+    [-4.3,-6.5,4.3,-6.5,.18,2,[[4.6,5.3,1.15,2.15,'window'],[6.5,7.7,1.05,2.15,'window']]],
+    [-4.3,-6.5,-4.3,2.3,.18,2,[[1.3,2.5,1.15,2.15,'window'],[5.5,7.3,.95,2.15,'window']]],
+    [4.3,-6.5,4.3,2.3,.18,2,[[.9,2.2,1.05,2.15,'window'],[3.9,4.4,1.5,2.15,'window'],[6.7,8.1,.95,2.15,'window']]],
+    [1.2,-6.5,1.2,2.3,.12,3,[[2.1,3.0,0,2.12,'door'],[5.55,6.45,0,2.12,'door']]],
+    [-4.3,-1.9,1.2,-1.9,.12,3,[[2.9,5.2,0,2.35,'arch']]],
+    [1.2,-1.3,4.3,-1.3,.12,3,[[.3,1.1,0,2.12,'door']]],
+    [1.2,-3.3,4.3,-3.3,.12,3,[]],
+]
+OPEN_PLAN=[
+    LINES[0],
+    [-4.3,-6.5,4.3,-6.5,.18,2,[[1.1,2.5,1.15,2.15,'window'],[4.7,5.3,1.6,2.15,'window'],[6.8,8.0,1.05,2.15,'window']]],
+    [-4.3,-6.5,-4.3,2.3,.18,2,[[5.5,7.3,.95,2.15,'window']]],
+    [4.3,-6.5,4.3,2.3,.18,2,[[.9,2.2,1.05,2.15,'window'],[3.9,4.4,1.5,2.15,'window']]],
+    [-4.3,-3.0,4.3,-3.0,.12,3,[[2.4,3.3,0,2.12,'door'],[4.5,5.3,0,2.12,'door'],[6.3,7.2,0,2.12,'door']]],
+    [-.3,-6.5,-.3,-3.0,.12,3,[]],
+    [1.7,-6.5,1.7,-3.0,.12,3,[]],
+]
+PLANS=[
+    dict(name='Clássica',lines=LINES,doors=DOORS,walls=WALLS,zones=ZONES,items=ITEMS),
+    dict(name='Suíte',lines=SUITE_PLAN,
+        zones=[['sala',-4.3,-1.9,1.2,2.3],['cozinha',-4.3,-6.5,1.2,-1.9],['quarto',1.2,-1.3,4.3,2.3],['banheiro',1.2,-3.3,4.3,-1.3],['quarto2',1.2,-6.5,4.3,-3.3]],
+        items={
+            'cama':[['bed',3.16,.9,-1,0,2.1,1.68],['nightstand',4.0,1.98,-1,0,.4,.44]],
+            'cozinha':[['kitchen',-2.0,-6.07,0,0,2.74,.66],['fridge',-.2,-6.04,0,0,.74,.72]],
+            'chuveiro':[['shower',3.7,-2.72,0,0,1.0,1.02],['toilet',2.55,-2.87,0,0,.42,.72],['vanity',1.78,-2.98,0,0,.9,.5]],
+            'tv':[['tv',-2.9,-1.6,0,0,1.8,.44]],
+            'estante':[['bookshelf',.96,1.55,-1,0,.34,1.0]],
+            'planta':[['plant',-3.85,-.95,0,0,.36,.36]],
+            'sofa':ITEMS['sofa'],
+            'mesa':[['dining',-1.9,-3.75,1,0,1.3,1.35]],
+            'guarda_roupa':[['wardrobe',3.35,-.94,0,0,1.72,.6]],
+            'escrivaninha':[['desk',3.2,-3.72,2,0,1.25,.7]],
+            'cama2':[['bed_single',3.16,-5.85,-1,0,2.04,1.1]],
+            'lavadora':[['washer',-3.9,-3.2,1,0,.62,.62]],
+            'tapete':ITEMS['tapete'],
+            'quadro':[['picture',-4.2,-2.6,1,1.55,0,0],['picture',1.92,-6.4,0,1.75,0,0]],
+            'luminaria':ITEMS['luminaria'],
+        }),
+    dict(name='Integrada',lines=OPEN_PLAN,
+        zones=[['sala',-4.3,-3.0,1.1,2.3],['cozinha',1.1,-3.0,4.3,2.3],['quarto',-4.3,-6.5,-.3,-3.0],['banheiro',-.3,-6.5,1.7,-3.0],['quarto2',1.7,-6.5,4.3,-3.0]],
+        items={
+            'cama':[['bed',-2.5,-5.34,0,0,1.68,2.1],['nightstand',-3.6,-6.17,0,0,.44,.4]],
+            'cozinha':ITEMS['cozinha'],
+            'chuveiro':[['shower',1.12,-5.88,0,0,1.0,1.02],['toilet',.15,-6.02,0,0,.42,.72],['vanity',1.37,-4.3,-1,0,.5,.9]],
+            'tv':[['tv',-3.2,-2.7,0,0,1.8,.44]],
+            'estante':[['bookshelf',-4.02,1.6,1,0,.34,1.0]],
+            'planta':[['plant',-.4,-2.72,0,0,.36,.36]],
+            'sofa':[['sofa',-3.0,.6,2,0,2.15,.92],['coffee_table',-3.0,-.8,0,0,1.05,.55]],
+            'mesa':[['dining',1.75,1.0,1,0,1.3,1.35]],
+            'guarda_roupa':[['wardrobe',-3.9,-4.0,1,0,.6,1.72]],
+            'escrivaninha':[['desk',3.84,-4.1,-1,0,.7,1.25]],
+            'cama2':[['bed_single',3.16,-5.85,-1,0,2.04,1.1]],
+            'lavadora':[['washer',3.9,-2.62,-1,0,.62,.62]],
+            'tapete':[['rug',-3.0,-.8,0,0,0,0]],
+            'quadro':[['picture',1.5,-2.94,0,1.55,0,0],['picture',-4.2,-5.6,1,1.75,0,0]],
+            'luminaria':[['floor_lamp',-1.5,.9,0,0,.3,.3]],
+        }),
+]
+for _p,_names in zip(PLANS[1:],(['Porta de casa','Quarto 2','Quarto','Banheiro'],['Porta de casa','Quarto','Banheiro','Quarto 2'])):
+    _p['doors'],_p['walls']=solids(_p['lines'],_names)
+    assert set(_p['items'])==set(ITEMS)
+TOWER=3         # the building style
+
+def plan(lot):
+    """The plan of a lot. Upper floors always use the first one."""
+    return PLANS[0 if lot['style']==TOWER else lot.get('plan',0)]
+
+# A piece is written "cama.0": the furniture and its position in the list. lot['put'] keeps
+# [x,z,quarter turns] of what the owner moved.
+def spots(lot,k,moved=True):
+    """Pieces of one furniture where they stand now: [model,x,z,turn,height,width,depth]."""
+    out=[]
+    for n,(model,x,z,turn,y,w,d) in enumerate(plan(lot)['items'][k]):
+        at=lot.get('put',{}).get(f'{k}.{n}') if moved else None
+        if at:
+            if (at[2]-turn)%2:w,d=d,w
+            x,z,turn=at
+        out.append([model,x,z,turn,y,w,d])
+    return out
+
+# ---- hotel rooms, on top of the hotel. Metres from the shop centre, same format as LINES.
+LAND=2500                               # price of a building lot
+HOTELS=[[9,250],[13,150],[31,200]]      # shop and price of a stay
+assert all(KINDS[j]=='lobby' for j,_ in HOTELS)
+SUITE=10                                # first level number of a room
+SUITE_Y=15.3                            # floor height
+SUITE_DOOR=[1.75,-2.6]
+SUITE_LINES=[
+    [-3.2,4.35,3.2,4.35,.18,0,[[.5,1.8,.75,2.2,'window'],[2.55,3.85,.75,2.2,'window'],[4.6,5.9,.75,2.2,'window']]],
+    [-3.2,-2.6,3.2,-2.6,.18,0,[[4.5,5.4,0,2.12,'door']]],
+    [-3.2,-2.6,-3.2,4.35,.18,0,[]],
+    [3.2,-2.6,3.2,4.35,.18,0,[]],
+    [-3.2,-.2,-.5,-.2,.12,0,[]],
+    [-.5,-2.6,-.5,-.2,.12,0,[[1.25,2.15,0,2.12,'arch']]],
+]
+SUITE_WALLS=[]
+for x0,z0,x1,z1,t,_,holes in SUITE_LINES:
+    along=x1!=x0
+    at=0
+    for a,b in [h[:2] for h in holes if h[4]=='arch']+[[(x1-x0)+(z1-z0)]*2]:
+        if a-at>.01:
+            m,h=(at+a)/2,(a-at)/2
+            SUITE_WALLS.append([x0+m,z0,h,t/2] if along else [x0,z0+m,t/2,h])
+        at=b
+# The bed comes first: hotel.py uses it.
+SUITE_ITEMS=[['bed',-2.08,1.7,1,0,2.1,1.68],['nightstand',-2.9,.55,1,0,.4,.44],['nightstand',-2.9,2.85,1,0,.4,.44],
+    ['shower',-2.62,-1.98,0,0,1.0,1.02],['toilet',-1.42,-2.12,0,0,.42,.72],['vanity',-2.87,-.8,1,0,.5,.9],
+    ['tv',2.94,2.02,-1,0,.44,1.8],['wardrobe',2.86,.2,-1,0,.6,1.72],['desk',2.8,3.6,-1,0,.7,1.25],
+    ['rug',.35,1.7,0,0,0,0],['floor_lamp',-2.8,3.95,0,0,.3,.3],['picture',-3.08,1.7,1,1.6,0,0],['plant',1.3,3.95,0,0,.36,.36]]
+# ---- the prison: an island of its own, far from the city. Metres from its centre.
+PRISON=[700,-12]
+EDGE=500                                # east of this x everything belongs to the prison
+PRISON_LAND=[-46,-38,56,38]             # shore
+FENCE=[-30,-25,30,25]
+GATE=[30,2,2.2]                         # x, z and half width of the gate in the east fence
+HOLE=[-30,19.5,1.0]                     # where the fence can be cut
+PIER=[52,8]
+CELL_W=3.0
+CELLS=[[-26+CELL_W*i,-22,-23+CELL_W*i,-17.8] for i in range(8)]
+PRISON_HIGH=3.3
+# x0,z0,x1,z1 and openings [from,to] along the line
+PRISON_LINES=[
+    [-26,-22,8,-22,[]],[-26,-22,-26,-4,[]],[8,-22,8,-4,[[5.4,7.2]]],
+    [-26,-4,8,-4,[[13.2,15.6]]],
+    [-26,-14.6,8,-14.6,[[3.2,4.8],[13.6,16.4],[27.2,28.8]]],
+    [-18,-14.6,-18,-4,[]],[-4,-14.6,-4,-4,[]],
+    [-2,-22,-2,-17.8,[]],[-2,-17.8,8,-17.8,[[4.2,5.4]]],
+]+[[-26+CELL_W*i,-22,-26+CELL_W*i,-17.8,[]] for i in range(1,8)]
+CELL_DOOR=[1.7,.55]                     # centre from the left wall and half width
+PRISON_ZONES=[['recepcao',-2,-22,8,-17.8],['corredor',-26,-17.8,8,-14.6],['chuveiros',-26,-14.6,-18,-4],['refeitorio',-18,-14.6,-4,-4],['oficina',-4,-14.6,8,-4]]
+# name, x, z, quarter turns, box width, box depth
+PRISON_ITEMS=[['bunk',-25.35+CELL_W*i,-20.75,0,.95,2.1] for i in range(8)]+[['toilet',-23.55+CELL_W*i,-21.6,0,.45,.6] for i in range(8)]
+PRISON_ITEMS+=[['mess',x,z,0,2.5,1.5] for x in (-15,-9.5) for z in (-11.6,-7.8)]+[['food',-5.0,-9.4,0,1.0,4.2]]
+PRISON_ITEMS+=[['workbench',x,z,0,2.4,1.0] for x in (-.6,4.8) for z in (-11.2,-7.2)]
+PRISON_ITEMS+=[['spray',-25.4,-13.2+1.75*i,0,.3,.3] for i in range(5)]
+PRISON_ITEMS+=[['desk',4.6,-20.2,0,2.4,.9],['phonebox',7.5,-16.2,0,.4,.6],
+    ['weights',-20,8,0,1.6,1.9],['weights',-16.6,8,0,1.6,1.9],['hoop',22,14.0,0,.4,.4],['yardbench',-8,3.2,0,3.0,.6],['yardbench',2,3.2,0,3.0,.6],
+    ['yardtable',-2,13,0,1.9,1.9],['yardtable',4,13,0,1.9,1.9],['beds',17,-13,0,8.0,1.6],['beds',17,-9,0,8.0,1.6],['booth',27.4,-4.6,0,2.6,2.6]]
+TOWERS=[[-33.4,-28.4],[33.4,-28.4],[33.4,28.4],[-33.4,28.4]]
+PRISON_WALLS=[]
+for x0,z0,x1,z1,holes in PRISON_LINES:
+    along=x1!=x0
+    at=0
+    for a,b in holes+[[(x1-x0)+(z1-z0)]*2]:
+        if a-at>.01:
+            m,h=(at+a)/2,(a-at)/2
+            PRISON_WALLS.append([x0+m,z0,h,.11] if along else [x0,z0+m,.11,h])
+        at=b
+for i in range(8):
+    # The bars of a cell, on both sides of its door.
+    x0=-26+CELL_W*i
+    for a,b in ((0,CELL_DOOR[0]-CELL_DOOR[1]),(CELL_DOOR[0]+CELL_DOOR[1],CELL_W)):PRISON_WALLS.append([x0+(a+b)/2,-17.8,(b-a)/2,.05])
+
+# ---- the cameras of the city, watched at the police station: x, z, height, angle, tilt, name
+CAMS=[[-20.2,17.6,5.2,-.8,-.32,'Avenida e calçadão'],[39.6,17.6,5.2,-.8,-.32,'Rua do porto'],[0.0,-27.0,5.4,3.14,-.34,'Padaria e mercado'],
+    [-60.0,-27.2,5.4,3.14,-.34,'Rua do hotel'],[60.0,-77.2,5.4,3.14,-.34,'Teatro e praça'],[-50.0,33.0,5.4,.0,-.3,'Cinema e delegacia']]
+
+# ---- the projection room of the cinemas, above the shop. Everybody with a ticket is in the same one.
+CINE=5                                  # first level number
+CINEMAS=[j for j,k in enumerate(KINDS) if k=='cinema']
+HALL=[-6,-8,6,6]
+HALL_HIGH=4.6
+SCREEN=[0,-7.8,2.5,8.4,3.5]             # x, z, height of the centre, width, height
+SEATS=[[(-3.85 if c<4 else .55)+1.1*(c%4),-2.2+1.45*r] for r in range(4) for c in range(8)]
+HALL_DOOR=[-5.2,-6.2]
+MACHINE=[0,5.05]
+HALL_WALLS=[[0,-8,6,.1],[0,6,6,.1],[-6,-1,.1,7],[6,-1,.1,7],[-2.05,3.95,3.95,.08],[4.6,3.95,1.4,.08]]     # a door between 1.9 and 3.2
+HALL_BOXES=[[x,z,.42,.36] for x,z in SEATS]+[[MACHINE[0],MACHINE[1],.55,.45],[-4.7,5.5,1.0,.35]]
+
+if __name__=='__main__':
+    import style
+    out=Path(__file__).resolve().parents[1]/'game'/'plan.gd'
+    with out.open('w',encoding='utf8') as f:
+        f.write('extends RefCounted\n# Generated by tools/plan.py\n')
+        for k in ('CENTRES','LOTS','DEPOTS','STREETS_X','STREETS_Z','STORES','BENCHES','TREES','LIGHTS','KINDS','ROOMS','POLICE','HIGH','RISE','HOUSE','PLANS','TOWER','LIFT','FULL','LAND','HOTELS','SUITE','SUITE_Y','SUITE_DOOR','SUITE_LINES','SUITE_ITEMS','PRISON','EDGE','PRISON_LAND','FENCE','GATE','HOLE','PIER','CELLS','CELL_W','CELL_DOOR','PRISON_HIGH','PRISON_LINES','PRISON_ZONES','PRISON_ITEMS','TOWERS','CAMS','CINE','CINEMAS','HALL','HALL_HIGH','SCREEN','SEATS','HALL_DOOR','MACHINE','HALL_WALLS'):
+            f.write('const '+k+' = '+json.dumps(globals()[k],ensure_ascii=False)+'\n')
+        # Clothes and hairstyles shared with the client.
+        for k in ('SLOTS','CLOSET','SHOP'):
+            f.write('const '+k+' = '+json.dumps(getattr(style,k),ensure_ascii=False)+'\n')

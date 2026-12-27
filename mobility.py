@@ -1,0 +1,791 @@
+"""Authoritative road simulation. Metres, seconds, forward along local -Z."""
+from bisect import bisect_left,bisect_right
+from operator import itemgetter
+from math import sin, cos, pi, tan, hypot, sqrt, ceil, atan2
+from plan import STREETS_X, STREETS_Z, STORES, LIGHTS, TREES, CENTRES, BENCHES, DEPOTS, LOTS
+
+def clamp(x,low,high):
+    return min(high,max(low,x))
+
+def toward(x,to,step):
+    return x+clamp(to-x,-step,step)
+
+class Box:
+    __slots__=('x','z','c','s','w','l','rx','rz')
+    def __init__(self,x,z,a=0,w=.948,l=2.24):
+        self.x=x
+        self.z=z
+        self.c=cos(a)
+        self.s=sin(a)
+        self.w=w
+        self.l=l
+        self.rx=abs(self.c)*w+abs(self.s)*l
+        self.rz=abs(self.s)*w+abs(self.c)*l
+
+    def touches(self,x,z,r=.29):
+        dx,dz=x-self.x,z-self.z
+        if abs(dx)>self.rx+r or abs(dz)>self.rz+r:return False
+        u=max(0,abs(dx*self.c-dz*self.s)-self.w)
+        v=max(0,abs(dx*self.s+dz*self.c)-self.l)
+        return u*u+v*v<=r*r
+
+    def overlaps(self,b):
+        dx=b.x-self.x
+        if abs(dx)>=self.rx+b.rx:return False
+        dz=b.z-self.z
+        if abs(dz)>=self.rz+b.rz:return False
+        c=abs(self.c*b.c+self.s*b.s)
+        s=abs(self.c*b.s-self.s*b.c)
+        return (abs(dx*self.c-dz*self.s)<self.w+c*b.w+s*b.l and
+                abs(dx*self.s+dz*self.c)<self.l+s*b.w+c*b.l and
+                abs(dx*b.c-dz*b.s)<b.w+c*self.w+s*self.l and
+                abs(dx*b.s+dz*b.c)<b.l+s*self.w+c*self.l)
+
+STATIC=[Box(x,z+.25,0,6.42,5.33) for x,z,*_ in STORES]
+STATIC.extend(Box(x,z,0,1.19,.38) for x,z in BENCHES)
+STATIC.extend(Box(x,z,0,1.35,.69) for x,z in DEPOTS)
+STATIC.extend(Box(x-2,z+2.94,0,.65,.09) for x,z in LOTS)
+POLES=[(x,z,.19) for x,z in LIGHTS]+[(x,z,.32) for x,z in TREES]
+POLES.extend((x,z-14,2.68) for x,z in CENTRES)
+POLES.extend((x+4.6*d,z+4.6*d,.19) for x in STREETS_X for z in STREETS_Z for d in (-1,1))
+for x,z in CENTRES:
+    for d in (-1,1):
+        STATIC.append(Box(x+d*17.62,z-14,0,4.4,.8))
+for i in range(85):
+    if i>43:POLES.append((-92 if i%2 else 102,-90+(i-44)*4,.24))
+    else:POLES.append((-93+i%22*9,70 if i%2==0 else -94,.24))
+
+def solid(b,lots):
+    if b.x-b.rx < -94 or b.x+b.rx >104 or b.z-b.rz < -96 or b.z+b.rz>72:return True
+    if any(b.overlaps(v) for v in STATIC):return True
+    if any(b.touches(x,z,r) for x,z,r in POLES):return True
+    for (x,z),l in zip(LOTS,lots):
+        if l['step'] and b.overlaps(Box(x,z-2.1,0,4.46,4.56)):return True
+    return False
+
+def walking_paths():
+    paths=[]
+    for i in range(40):
+        cx,cz=CENTRES[i%9]
+        x,z=cx-23.6,cz-29.3
+        points=[(x,z),(x+47.2,z),(x+47.2,z+38.6),(x,z+38.6)]
+        if i<9:
+            points=[(cx+dx,cz-14+dz) for dx,dz in ((-19,4),(19,4),(22,3),(22,-4),(-22,-4),(-22,3))]
+        elif i>=27:
+            x,z=STREETS_X[i%4]+5.66,STREETS_Z[(i//4)%4]
+            points=[(x,z-7.45),(x,z+7.45)]
+        elif i<18:points=points[3:]+[points[2]]
+        if i%2==0:points.reverse()
+        edges=[(a,b,hypot(b[0]-a[0],b[1]-a[1])) for a,b in zip(points,points[1:]+points[:1])]
+        paths.append((edges,sum(e[2] for e in edges)))
+    return paths
+
+PATHS=walking_paths()
+
+def pedestrian(i,t):
+    edges,length=PATHS[i]
+    d=(t*(1.1+.09*(i%5))+(20.6 if i==9 else 23 if i==0 else i*16.87))%length
+    if i>=27:d=length*.5*((t//24)%2+clamp((t%24-10.5)/10.9,0,1))
+    for (x,z),(xx,zz),size in edges:
+        if d<=size:return x+(xx-x)*d/size,z+(zz-z)*d/size
+        d-=size
+    return edges[0][0]
+
+HALF_W,HALF_L=.948,2.24
+REACH=3.6
+WRECK=100
+
+def touchpoint(a,b):
+    """Approximate contact between two boxes, expressed in world space."""
+    pts=[]
+    for m,n in ((a,b),(b,a)):
+        for i in (-1,1):
+            for j in (-1,0,1):
+                x=m.x+i*m.w*m.c+j*m.l*m.s
+                z=m.z-i*m.w*m.s+j*m.l*m.c
+                if n.touches(x,z,.32):pts.append((x,z))
+    if not pts:return (a.x+b.x)/2,(a.z+b.z)/2
+    return sum(q[0] for q in pts)/len(pts),sum(q[1] for q in pts)/len(pts)
+
+class Body:
+    """Damage shared by traffic and drivable cars."""
+    def heal(self):
+        self.damage=0
+        self.dents=[]
+        self.fire=0      # seconds until the blast once critical
+        self.wreck=0     # seconds left as a burnt shell
+
+    def dent(self,x,z,force):
+        b=self.box
+        dx,dz=x-b.x,z-b.z
+        lx=dx*b.c-dz*b.s
+        lz=dx*b.s+dz*b.c
+        # Project the contact onto the closest side of the body.
+        if abs(lz)/b.l>abs(lx)/b.w:
+            lz=b.l if lz>0 else -b.l
+            lx=clamp(lx,-b.w*.85,b.w*.85)
+        else:
+            lx=b.w if lx>0 else -b.w
+            lz=clamp(lz,-b.l*.92,b.l*.92)
+        depth=clamp(.02+force*.021,.03,.34)
+        for d in self.dents:
+            if hypot(d[0]-lx,d[1]-lz)<.55:
+                d[2]=round(min(.4,max(d[2],depth)+depth*.3),3)
+                return
+        if len(self.dents)>=6:self.dents.remove(min(self.dents,key=lambda d:d[2]))
+        self.dents.append([round(lx,2),round(lz,2),round(depth,3)])
+
+    def hurt(self,sim,force,x,z):
+        """force is the closing speed in m/s."""
+        if force<1.6 or self.wreck:return
+        self.dent(x,z,force)
+        self.damage=min(WRECK,self.damage+1.05*max(0,force-1.6)**1.32)
+        if self.damage>=WRECK and not self.fire:self.fire=3.4
+
+    def flags(self):
+        # 0 fine, 1 smoking, 2 burning, 3 burnt shell
+        return 3 if self.wreck else 2 if self.fire else 1 if self.damage>=55 else 0
+
+class LaneCar(Body):
+    def __init__(self,axis,lane,d,slot):
+        self.axis=axis
+        self.d=d
+        self.gap=60 if axis==0 else 50
+        self.a=((-pi/2 if axis==0 else pi)+(pi if d<0 else 0))
+        self.fixed=(STREETS_Z[lane]+d*1.92) if axis==0 else (STREETS_X[lane]-d*1.92)
+        self.start=(STREETS_X if axis==0 else STREETS_Z)[0 if d>0 else -1]
+        self.u=slot*self.gap-9.95
+        self.temper=((lane*7+slot*3+axis*5+d)%5)/4
+        self.off=0.0     # metres to the right of the lane centre
+        self.yaw=0.0
+        self.speed=0
+        self.push=[0.0,0.0]
+        self.stun=0
+        self.anger=0.0
+        self.wait=0.0
+        self.honk=0
+        self.heal()
+        self.box=self.at(self.u)
+
+    def at(self,u,off=None,yaw=None):
+        off=self.off if off is None else off
+        yaw=self.yaw if yaw is None else yaw
+        v=self.start+self.d*u
+        side=self.d*off if self.axis==0 else -self.d*off
+        return Box(v,self.fixed+side,self.a+yaw) if self.axis==0 else Box(self.fixed+side,v,self.a+yaw)
+
+    def relative(self,x,z):
+        if self.axis==0:return self.d*(x-self.box.x),self.d*(z-self.fixed)
+        return self.d*(z-self.box.z),-self.d*(x-self.fixed)
+
+    def hit(self,sim,force,x,z,vx,vz):
+        """Struck by a player's car moving at vx, vz."""
+        self.hurt(sim,force,x,z)
+        along,side=(vx,vz) if self.axis==0 else (vz,-vx)
+        self.push[0]+=self.d*along*.55
+        self.push[1]+=self.d*side*.55
+        self.speed*=.3
+        self.stun=1.3+force*.05
+        self.anger=min(1,self.anger+.55+.3*self.temper)
+        self.honk=0
+
+    def horn(self,sim,every):
+        if self.honk<=0:
+            self.honk=every
+            sim.emit('horn',self.box.x,self.box.z,.4+.6*self.anger)
+
+    def gap_ahead(self,obstacles,off,reach):
+        """Free metres in front of the bumper along a lateral offset."""
+        best=reach
+        for f,l,rf,rl,_ in obstacles:
+            if f>0 and abs(l-off)<rl+HALF_W+.16:best=min(best,f-rf-HALF_L)
+        return best
+
+    def advance(self,sim,scene,seconds,dt):
+        self.honk-=dt
+        if self.wreck:
+            self.wreck-=dt
+            if self.wreck<=0:
+                b=self.at(-13,0,0)
+                if sim.contact(b,scene.people,ignore=self):self.wreck=.5
+                else:
+                    self.heal()
+                    self.u,self.off,self.yaw,self.speed,self.anger=-13,0.0,0.0,0,0
+                    self.push=[0.0,0.0]
+                    self.box=b
+            return
+        if self.fire:
+            self.fire-=dt
+            if self.fire<=0:
+                sim.blast(scene.world,self)
+                return
+        self.anger=max(0,self.anger-dt*.045)
+        if abs(self.push[0])+abs(self.push[1])>.15:
+            u=self.u+self.push[0]*dt
+            off=clamp(self.off+self.push[1]*dt,-4.9,2.35)
+            yaw=clamp(self.yaw+self.push[1]*dt*.09,-.5,.5)
+            b=self.at(u,off,yaw)
+            if sim.contact(b,scene.people,ignore=self) or solid(b,scene.lots):self.push=[0.0,0.0]
+            else:self.u,self.off,self.yaw,self.box=u,off,yaw,b
+            k=max(0,1-3.1*dt)
+            self.push=[self.push[0]*k,self.push[1]*k]
+        if self.stun>0:
+            self.stun-=dt
+            self.speed=toward(self.speed,0,9*dt)
+            if self.stun<.7:self.horn(sim,2.6)
+            return
+        if self.fire:return
+        phase=(seconds-12*self.axis)%24
+        stop=ceil((self.u+9.8)/self.gap)*self.gap-9.95
+        delta=stop-self.u
+        limit=(8.1 if self.axis==0 else 7.3)*(1+.22*self.anger)*(1-.2*sim.wet)
+        # Do not stop a car that is already committed to clearing the crossing.
+        red=phase>=7.75 and delta>-.16 and (delta>self.speed*self.speed/11-.16 or self.speed<.15)
+        if red:limit=min(limit,sqrt(9.4*max(0,delta)))
+        near=[]
+        for x,z,rx,rz,player in scene.along(self.axis,self.fixed):
+            if abs(x-self.box.x)>34 or abs(z-self.box.z)>34:continue
+            f,l=self.relative(x,z)
+            if -4.6<f<34 and abs(l)<6.6:
+                if x==self.box.x and z==self.box.z:continue
+                rf,rl=(rx,rz) if self.axis==0 else (rz,rx)
+                near.append((f,l,rf,rl,player))
+        free=self.gap_ahead(near,self.off,30)
+        target=0.0
+        if near:
+            blocked=self.gap_ahead(near,0,30)
+            culprit=any(o[4] and o[0]>0 and o[0]-o[2]-HALF_L<13 and abs(o[1])<o[3]+HALF_W+.16 for o in near)
+            crossing=delta>self.gap-17 or (red and delta<12)
+            if culprit and blocked<13 and not crossing:
+                # Prefer the kerb side, then the opposite lane when it is empty.
+                for off,need in ((1.0,14),(-1.25,24),(-2.6,30),(-3.84,30)):
+                    beside=any(-4.6<f<=4.8 and abs(l-off)<rl+HALF_W+.1 and abs(l-self.off)>=rl+HALF_W for f,l,rf,rl,_ in near)
+                    if not beside and self.gap_ahead(near,off,30)>=need:
+                        target=off
+                        break
+                self.anger=min(1,self.anger+dt*(.05+.1*self.temper))
+                if free<8:self.horn(sim,5.5-3.2*self.anger)
+            elif abs(self.off)>.05:
+                # Stay out until the whole car has cleared the obstacle.
+                if any(-5.2<f<9 and abs(l)<rl+HALF_W+.16 for f,l,rf,rl,_ in near):target=self.off
+        if free<30:
+            pace=sqrt(9.4*max(0,free-(1.05 if abs(target-self.off)<.05 else .45)))
+            if abs(target-self.off)>.2 and free>.5:pace=max(pace,1.7)
+            limit=min(limit,pace)
+        self.speed=toward(self.speed,limit,(3.5 if limit>self.speed else 7.4)*dt)
+        step=self.speed*dt
+        self.wait=self.wait+dt if self.speed<.2 and not red else 0
+        if self.wait>7:self.horn(sim,6.5-3*self.anger)
+        rate=min(2.5,.25+self.speed*.42)*dt if self.speed>.05 else 0
+        off=toward(self.off,target,rate)
+        slip=(off-self.off)/dt
+        yaw=toward(self.yaw,-atan2(slip,max(2,self.speed)) if self.speed>.05 else self.yaw,dt*1.3)
+        if step<=0:return
+        u=self.u+step
+        if limit<7.3 and red and delta>=0 and step>=delta:
+            u=stop
+            self.speed=0
+        if u>3*self.gap+13:
+            u=-13
+            off=yaw=0.0
+            if self.damage>20:self.heal()
+        b=self.at(u,off,yaw)
+        if sim.contact(b,scene.people,ignore=self):
+            b=self.at(u,self.off,self.yaw)
+            if u<self.u or sim.contact(b,scene.people,ignore=self):
+                self.speed=0
+                return
+            off,yaw=self.off,self.yaw
+        self.box=b
+        self.u=u
+        self.off=off
+        self.yaw=yaw
+
+class DriveCar(Body):
+    def __init__(self,x,z,a):
+        self.home=(x,z,a)
+        self.seat=''
+        self.impact=0
+        self.place(x,z,a)
+
+    def place(self,x,z,a):
+        self.heal()
+        self.box=Box(x,z,a)
+        self.a=a
+        self.speed=0
+        self.steer=0
+        self.brake=True
+        self.push=[0.0,0.0]
+
+    def velocity(self):
+        return -sin(self.a)*self.speed+self.push[0],-cos(self.a)*self.speed+self.push[1]
+
+    def idle(self,sim,scene,dt):
+        """Wrecks, fires and cars shoved by somebody else."""
+        if self.wreck:
+            self.wreck-=dt
+            if self.wreck<=0:
+                b=Box(*self.home)
+                if sim.contact(b,scene.people,ignore=self) or solid(b,scene.lots):self.wreck=1
+                else:self.place(*self.home)
+            return
+        if self.fire:
+            self.fire-=dt
+            if self.fire<=0:
+                sim.blast(scene.world,self)
+                return
+        if abs(self.push[0])+abs(self.push[1])<.12:
+            self.push=[0.0,0.0]
+            return
+        b=Box(self.box.x+self.push[0]*dt,self.box.z+self.push[1]*dt,self.a)
+        if solid(b,scene.lots) or sim.contact(b,scene.people,ignore=self):self.push=[0.0,0.0]
+        else:self.box=b
+        k=max(0,1-3.4*dt)
+        self.push=[self.push[0]*k,self.push[1]*k]
+
+    def drive(self,sim,p,scene,dt,expired):
+        lots=scene.lots
+        x,gas,brake=p['move']
+        if expired:x,gas,brake=0,0,True
+        if self.fire:gas,brake=0,True
+        gas=-gas
+        steer_limit=.575/(1+abs(self.speed)*.055)
+        self.steer=toward(self.steer,-x*steer_limit,dt*(2.2 if abs(x)<.1 else 1.65))
+        self.brake=brake or self.speed*gas<-.15
+        power=1-.45*self.damage/WRECK
+        # A wet road needs almost twice the distance to stop.
+        grip=1-.42*sim.wet
+        if brake:self.speed=toward(self.speed,0,12.2*grip*dt)
+        elif abs(gas)>.05:
+            self.speed+=dt*gas*(8.3*grip if self.brake else 4.85*power*(1-.15*sim.wet) if gas>0 else 3.7)
+        else:self.speed=toward(self.speed,0,dt*(1.58+.008*self.speed**2))
+        road=min(min(abs(self.box.x-x) for x in STREETS_X),min(abs(self.box.z-z) for z in STREETS_Z))<4.2
+        self.speed=clamp(self.speed,-6,22)
+        if not road and abs(self.speed)>13:self.speed=toward(self.speed,13 if self.speed>0 else -6,dt*9)
+        steps=max(1,ceil(abs(self.speed)*dt/.17))
+        for _ in range(steps):
+            dist=self.speed*dt/steps
+            da=dist*tan(self.steer)/2.65
+            angle=self.a+da*.5
+            b=Box(self.box.x-dist*sin(angle),self.box.z-dist*cos(angle),self.a+da)
+            if abs(self.speed)>2.1:sim.run_over(scene,b,self)
+            wall=solid(b,lots)
+            if wall or sim.contact(b,scene.people,ignore=self):
+                if wall and abs(self.speed)>2 and self.scrape(sim,scene,b,dist):continue
+                self.crash(sim,p,scene,b)
+                break
+            self.a=(self.a+da+pi)%(2*pi)-pi
+            self.box=b
+        p.update(x=self.box.x,z=self.box.z,a=self.a,walk=False,running=False)
+
+    def scrape(self,sim,scene,b,dist):
+        """Glancing blows slide along the wall instead of stopping dead."""
+        for turn in (.05,-.05,.11,-.11):
+            a=self.a+turn
+            c=Box(self.box.x-dist*sin(a),self.box.z-dist*cos(a),a)
+            if solid(c,scene.lots) or sim.contact(c,scene.people,ignore=self):continue
+            side=-1 if turn<0 else 1
+            force=abs(self.speed)*.24
+            x=c.x+side*c.w*c.c-c.l*.7*c.s
+            z=c.z-side*c.w*c.s-c.l*.7*c.c
+            self.hurt(sim,force,x,z)
+            sim.emit('scrape',x,z,min(1,abs(self.speed)/16),.35)
+            self.speed*=.93
+            self.a=(a+pi)%(2*pi)-pi
+            self.box=c
+            return True
+        return False
+
+    def crash(self,sim,p,scene,b):
+        speed=self.speed
+        vx,vz=self.velocity()
+        other=sim.touching(b,self)
+        if other:
+            x,z=touchpoint(b,other.box)
+            if isinstance(other,LaneCar):
+                ov=other.speed*other.d
+                ox,oz=(ov,0) if other.axis==0 else (0,ov)
+            else:ox,oz=other.velocity()
+            force=hypot(vx-ox,vz-oz)
+            if force>1.1:
+                if isinstance(other,LaneCar):other.hit(sim,force,x,z,vx-ox,vz-oz)
+                elif not other.wreck:
+                    other.hurt(sim,force,x,z)
+                    other.push=[other.push[0]+vx*.5,other.push[1]+vz*.5]
+            rebound=.12
+        else:
+            force=abs(speed)
+            end=-1 if speed>0 else 1
+            x=self.box.x+end*b.l*b.s
+            z=self.box.z+end*b.l*b.c
+            for px,pz,r in POLES:
+                if b.touches(px,pz,r):x,z=px,pz
+            rebound=.16
+        if force>1.1:
+            self.impact+=1
+            self.hurt(sim,force*(.8 if other else 1),x,z)
+            sim.emit('crash',x,z,min(1,force/16))
+            if force>5:sim.panic(x,z,9)
+            p['seq']+=1
+            p['msg']=('O carro vai explodir • Saia agora!' if self.fire else 'Carro muito danificado • cuidado'
+                      if self.damage>=55 else 'Impacto • freie e manobre')
+        self.speed=-speed*rebound if abs(speed)>4 else 0
+        self.brake=True
+
+    def wire(self):
+        return [round(self.box.x,3),round(self.box.z,3),round(self.a,4),round(self.speed,2),
+                round(self.steer,3),self.seat,self.brake,self.impact,
+                round(self.damage),self.flags(),self.dents]
+
+class Walker:
+    """Pedestrian states: 0 routine, 1 on the ground, 2 standing up, 3 returning, 4 scared,
+    5 hidden inside a building. The script comes from tools/routine.py."""
+    def __init__(self,i):
+        self.i=i
+        self.x,self.z=pedestrian(i,0)
+        self.time=0.0
+        self.moving=True
+        self.state=0
+        self.clock=0.0
+        self.hold=0.0     # seconds left standing still for a conversation
+        self.v=[0.0,0.0]
+        self.a=0.0
+        self.script=[]
+        self.room=None    # (shop|buy|home|door|talk, index) while standing at a place
+        self.visit=None
+        self.want=''
+        self.stuck=0.0
+
+    def strike(self,sim,vx,vz):
+        speed=hypot(vx,vz)
+        self.state=1
+        self.clock=2.6+min(3,speed*.16)
+        self.v=[vx*.92,vz*.92]
+        self.a=atan2(-vx,-vz)
+        self.moving=False
+        sim.emit('scream',self.x,self.z,1,0,self.i)
+
+    def scare(self,sim):
+        if self.state==0:
+            self.state,self.clock=4,3.4+self.i%3*.5
+            sim.emit('scream',self.x,self.z,.55,0,self.i)
+
+    def advance(self,sim,world,seconds,dt):
+        self.clock-=dt
+        if self.state==1:
+            self.moving=False
+            sim.slide(world,self,dt)
+            if self.clock<=0:self.state,self.clock=2,1.7
+            return
+        if self.state==2:
+            if self.clock<=0:self.state=0 if self.script else 3
+            return
+        if self.state==3:
+            x,z=pedestrian(self.i,self.time)
+            d=hypot(x-self.x,z-self.z)
+            if d<.09:
+                self.state=0
+                return
+            step=min(d,2.3*dt)
+            nx,nz=self.x+(x-self.x)*step/d,self.z+(z-self.z)*step/d
+            self.moving=not sim.blocked(nx,nz)
+            if self.moving:self.x,self.z=nx,nz
+            return
+        if self.hold>0:
+            self.hold-=dt
+            if self.hold<=0 and self.room and self.room[0]=='talk':self.room=None
+            if self.state==0:
+                self.moving=False
+                return
+        pace=1
+        if self.state==4:
+            pace=2.5 if self.i<27 else 1
+            if self.clock<=0:self.state=0
+        if self.script:
+            self.follow(sim,dt,pace)
+            return
+        t=self.time+dt*pace
+        if self.i>=27:
+            # Resynchronize with the walk signal after any obstruction.
+            t=min(t,seconds)
+            if int(t/24)==int(seconds/24) and t%24<=10.5:t=min(seconds,t+dt*3)
+        x,z=pedestrian(self.i,t)
+        self.moving=False
+        if not sim.blocked(x,z):
+            self.time=t
+            self.moving=hypot(x-self.x,z-self.z)>.0001
+            if self.moving:self.a=atan2(self.x-x,self.z-z)
+            self.x,self.z=x,z
+
+    def step(self,sim,x,z,far,dt):
+        """Moves towards a point. Returns True on arrival."""
+        d=hypot(x-self.x,z-self.z)
+        self.moving=False
+        if d>.02:
+            k=min(1,far/d)
+            nx,nz=self.x+(x-self.x)*k,self.z+(z-self.z)*k
+            if sim.blocked(nx,nz):
+                # Waits for the car, but never forever.
+                self.stuck+=dt
+                if self.stuck<8:return False
+            else:self.stuck=0
+            self.a=atan2(-(x-self.x),-(z-self.z))
+            self.x,self.z,self.moving=nx,nz,True
+        return d<=far+.02
+
+    def follow(self,sim,dt,pace):
+        s=self.script[0]
+        if s[0]=='walk':
+            if not s[1] or self.step(sim,*s[1][0],(2.3 if self.visit else 1.35)*pace*dt,dt):
+                if s[1]:s[1].pop(0)
+                if not s[1]:self.script.pop(0)
+        elif s[0]=='wait':
+            self.state,self.moving=5,False
+            s[1]-=dt
+            if s[1]<=0:
+                self.x,self.z=s[2]
+                self.state=0
+                self.script.pop(0)
+        elif s[0]=='stay':
+            if self.step(sim,s[1],s[2],1.35*dt,dt):self.a,self.room,self.moving=s[3],s[4],False
+        elif s[0]=='gone':self.state,self.moving=5,False
+        else:
+            self.time=s[1]
+            self.state=3
+            self.script.pop(0)
+
+    def wire(self):
+        # 6 tells the client to use the angle of somebody standing at a place.
+        state=6 if self.state==0 and self.room and not self.moving else self.state
+        return [round(self.x,2),round(self.z,2),self.moving,state,round(self.a,2)]
+
+class Scene:
+    """Obstacle lists shared by one simulation tick."""
+    def __init__(self,sim,world):
+        self.world=world
+        self.lots=world.data['lots']
+        self.refresh(sim)
+        self.obstacles=[]
+        for c in sim.traffic:
+            stuck=bool(c.wreck or c.fire or c.stun>0)
+            self.obstacles.append((c.box.x,c.box.z,c.box.rx,c.box.rz,stuck))
+        for c in sim.patrols:self.obstacles.append((c.box.x,c.box.z,c.box.rx,c.box.rz,False))
+        for c in sim.fleet:
+            self.obstacles.append((c.box.x,c.box.z,c.box.rx,c.box.rz,True))
+            vx,vz=c.velocity()
+            if c.seat and hypot(vx,vz)>2:
+                # Anticipate the player's car so drivers can swerve in time.
+                for t in (.45,.9):
+                    self.obstacles.append((c.box.x+vx*t,c.box.z+vz*t,c.box.rx,c.box.rz,True))
+        self.obstacles.extend((x,z,.34,.34,True) for x,z in self.people)
+        self.sorted=None
+        self.lanes={}
+
+    def along(self,axis,fixed):
+        """Obstacles within 6.6 m of a lane, shared by every car in it."""
+        found=self.lanes.get((axis,fixed))
+        if found is None:
+            if self.sorted is None:
+                self.sorted=[]
+                for k in (1,0):
+                    rows=sorted(self.obstacles,key=itemgetter(k))
+                    self.sorted.append((rows,[o[k] for o in rows]))
+            rows,at=self.sorted[axis]
+            found=self.lanes[axis,fixed]=rows[bisect_left(at,fixed-6.6):bisect_right(at,fixed+6.6)]
+        return found
+
+    def refresh(self,sim):
+        self.people=[(w.x,w.z) for w in sim.crowd if w.state not in (1,5)]
+        self.people+=[(p['x'],p['z']) for p in self.world.online.values() if p['car']<0 and p['down']<=0 and not p['level']]
+        self.people+=[(o.x,o.z) for o in sim.officers if o.down<=0]
+
+class Mobility:
+    def __init__(self):
+        self.wet=0.0     # road wetness of this tick, from weather.py
+        self.fleet=[DriveCar(cx+offset,cz+10.54,pi/2) for cx,cz in CENTRES for offset in (-8.6,8.0)]
+        self.traffic=[LaneCar(axis,lane,d,slot) for axis in (0,1) for lane in range(4)
+                      for d in (-1,1) for slot in range(4)]
+        self.crowd=[Walker(i) for i in range(40)]
+        self.routine=None
+        self.patrols=[]     # police cars and officers belong to tools/crime.py
+        self.officers=[]
+        self.on_strike=None  # called with the driver after somebody is run over
+        self.events=[]
+        self.serial=0
+        self.recent={}
+        self.age=0.0
+
+    def set_time(self,seconds):
+        for w in self.crowd:w.time=seconds
+        if self.routine:self.routine.settle()
+
+    def emit(self,kind,x,z,power,cooldown=0,who=0):
+        """Short-lived cue for sounds and effects. Clients replay each id once."""
+        if cooldown:
+            if self.age-self.recent.get(kind,-9)<cooldown:return
+            self.recent[kind]=self.age
+        self.serial+=1
+        self.events.append((self.age,[self.serial,kind,round(x,2),round(z,2),round(power,2),who]))
+
+    # Most cars are far away. A plain distance check skips them before the exact test:
+    # REACH is the largest half extent a car can have in any direction.
+    def blocked(self,x,z):
+        for group in (self.fleet,self.traffic,self.patrols):
+            for c in group:
+                b=c.box
+                if -REACH<x-b.x<REACH and -REACH<z-b.z<REACH and b.touches(x,z):return True
+        return False
+
+    def touching(self,b,ignore=None):
+        bx,bz=b.x,b.z
+        for group in (self.fleet,self.traffic,self.patrols):
+            for c in group:
+                o=c.box
+                if -2*REACH<bx-o.x<2*REACH and -2*REACH<bz-o.z<2*REACH and c is not ignore and b.overlaps(o):return c
+        return None
+
+    def contact(self,b,people,ignore=None):
+        if self.touching(b,ignore):return True
+        bx,bz=b.x,b.z
+        for x,z in people:
+            if -REACH<x-bx<REACH and -REACH<z-bz<REACH and b.touches(x,z,.3):return True
+        return False
+
+    def slide(self,world,body,dt):
+        """Move a thrown body until friction or a wall stops it."""
+        vx,vz=body.v
+        if abs(vx)+abs(vz)<.1:return
+        for _ in range(3):
+            x,z=body.x+vx*dt/3,body.z+vz*dt/3
+            if world.blocked(x,z):
+                vx=vz=0
+                break
+            body.x,body.z=x,z
+        k=max(0,1-2.6*dt)
+        body.v=[vx*k,vz*k]
+
+    def run_over(self,scene,b,car):
+        vx,vz=car.velocity()
+        struck=False
+        for w in self.crowd:
+            if w.state not in (1,5) and b.touches(w.x,w.z,.32):
+                w.strike(self,vx,vz)
+                struck=True
+        for p in scene.world.online.values():
+            if p['car']<0 and p['down']<=0 and not p['level'] and b.touches(p['x'],p['z'],.32):
+                scene.world.knock(p,vx,vz)
+                self.emit('scream',p['x'],p['z'],1,0,sum(map(ord,p['name'])))
+                struck=True
+        for o in self.officers:
+            if o.down<=0 and b.touches(o.x,o.z,.32):
+                o.down=5
+                self.emit('scream',o.x,o.z,1,0,o.serial)
+                struck=True
+        if struck:
+            if getattr(car,'seat','') and self.on_strike:self.on_strike(car.seat)
+            x=b.x-b.l*b.s*(1 if car.speed>0 else -1)
+            z=b.z-b.l*b.c*(1 if car.speed>0 else -1)
+            self.emit('thud',x,z,min(1,abs(car.speed)/12))
+            car.dent(x,z,abs(car.speed)*.35)
+            car.damage=min(WRECK-1,car.damage+abs(car.speed)*.25)
+            car.speed*=.86
+            self.panic(x,z,13)
+            scene.refresh(self)
+
+    def panic(self,x,z,radius):
+        for w in self.crowd:
+            if hypot(w.x-x,w.z-z)<radius:w.scare(self)
+
+    def blast(self,world,car):
+        x,z=car.box.x,car.box.z
+        car.fire=0
+        car.wreck=16
+        car.damage=WRECK
+        car.speed=0
+        car.push=[0.0,0.0]
+        self.emit('blast',x,z,1)
+        name=getattr(car,'seat','')
+        if name:
+            self.park(world,name,True)
+            if hasattr(world,'town'):
+                world.town.dirty(name,1.5)
+                world.town.report('Carro explodiu no trânsito')
+            p=world.online[name]
+            d=max(.1,hypot(p['x']-x,p['z']-z))
+            world.knock(p,(p['x']-x)/d*7,(p['z']-z)/d*7)
+        for w in self.crowd:
+            d=max(.1,hypot(w.x-x,w.z-z))
+            if d<6.5 and w.state not in (1,5):w.strike(self,(w.x-x)/d*(9-d),(w.z-z)/d*(9-d))
+        for p in world.online.values():
+            d=max(.1,hypot(p['x']-x,p['z']-z))
+            if p['car']<0 and d<6.5 and p['down']<=0 and not p['level']:world.knock(p,(p['x']-x)/d*(9-d),(p['z']-z)/d*(9-d))
+        for c in self.fleet+self.traffic:
+            d=hypot(c.box.x-x,c.box.z-z)
+            if c is car or d>8 or c.wreck:continue
+            force=11*(1-d/9)
+            # A single blast damages neighbours without starting an endless chain.
+            before=c.damage
+            c.hurt(self,force,x,z)
+            if c.fire and before<60:c.fire,c.damage=0,WRECK-4
+            if isinstance(c,LaneCar):c.stun,c.anger=2.4,1
+        self.panic(x,z,30)
+
+    def park(self,world,name,force=False):
+        p=world.online[name]
+        if p['car']<0:return ''
+        car=self.fleet[p['car']]
+        if not force and not car.fire and abs(car.speed)>.35:return 'Pare o carro antes de sair.'
+        for lateral,longitudinal in [(-1.62,0),(1.62,0),(0,3.05),(0,-3.05),(-2.6,0),(2.6,0)]:
+            x=car.box.x+car.box.c*lateral+car.box.s*longitudinal
+            z=car.box.z-car.box.s*lateral+car.box.c*longitudinal
+            if not world.blocked(x,z) and not self.blocked(x,z):break
+        else:
+            if not force:return 'Saída bloqueada. Manobre primeiro.'
+            x,z=0,8
+        car.seat=''
+        car.speed=car.steer=0
+        car.brake=True
+        p.update(x=x,z=z,car=-1,move=(0,0,False),last=0)
+        world.data['accounts'][name].update(x=x,z=z)
+        return 'Afaste-se do carro!' if car.fire else 'Carro estacionado.'
+
+    def board(self,world,name):
+        p=world.online[name]
+        if p['car']>=0:return self.park(world,name)
+        if p['carry']:return 'Devolva os materiais antes de dirigir.'
+        options=[(hypot(c.box.x-p['x'],c.box.z-p['z']),i) for i,c in enumerate(self.fleet)
+                 if not c.seat and not c.fire and not c.wreck]
+        if not options or min(options)[0]>4.2:return 'Aproxime-se de um carro livre.'
+        i=min(options)[1]
+        car=self.fleet[i]
+        if any(world.blocked(p['x']+(car.box.x-p['x'])*j/10,p['z']+(car.box.z-p['z'])*j/10) for j in range(1,10)):
+            return 'Aproxime-se pelo lado da porta.'
+        car.seat=name
+        p.update(car=i,walk=False,running=False,x=car.box.x,z=car.box.z,a=car.a,move=(0,0,True),last=0)
+        return 'Boa viagem!'
+
+    def advance(self,world,dt,now):
+        self.age+=dt
+        self.wet=world.weather.now()[1]
+        self.events=[e for e in self.events if self.age-e[0]<2.5]
+        seconds=world.data['seconds']
+        for w in self.crowd:w.advance(self,world,seconds,dt)
+        scene=Scene(self,world)
+        for car in self.fleet:
+            if car.seat and not car.wreck:
+                p=world.online[car.seat]
+                car.drive(self,p,scene,dt,now-p['last']>.45)
+            car.idle(self,scene,dt)
+        for car in self.traffic:car.advance(self,scene,seconds,dt)
+
+    def scars(self):
+        return {str(i):[round(c.damage),c.flags(),c.dents,round(c.anger,1)] for i,c in enumerate(self.traffic) if c.damage or c.anger>.25}
+    def police(self):return [[c.wire() for c in self.patrols],[o.wire() for o in self.officers]]
+
+    def snapshot(self):
+        return dict(fleet=[c.wire() for c in self.fleet],
+                    lanes=[[round(c.u,3),round(c.off,2),round(c.yaw,3)] for c in self.traffic],
+                    scars=self.scars(),
+                    walkers=[w.wire() for w in self.crowd],
+                    police=self.police(),
+                    events=[e[1] for e in self.events])
