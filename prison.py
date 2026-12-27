@@ -180,6 +180,7 @@ class Prison:
             if min(dist((x,z),(-20,8)),dist((x,z),(-16.6,8)))<2.6:rows.append(['ferro','Levantar peso','Preparo'])
             if dist((x,z),(HOLE[0]+.8,HOLE[1]))<2.2:rows.append(['cortar','Cortar a cerca','Fuga'] if 'alicate' in u['kit'] else ['info_cerca','A cerca está enferrujada aqui','Falta um alicate'])
         if dist((x,z),(7.5,-16.2))<1.9:rows+=[['ligar','Ligar para os amigos',''],['fianca','Pagar a fiança',f'{self.bail(u)} EC']]
+        if (zone=='cela' or dist((x,z),(7.5,-16.2))<1.9) and u['autos'] and not u['julgado']:rows.append(['julgar','Pedir um julgamento','Júri de jogadores'])
         if zone=='cela':rows.append(['fianca','Chamar o advogado: fiança',f'{self.bail(u)} EC'])
         kit=', '.join(THINGS[t] for t in u['kit']) or 'nada'
         rows.append(['info_kit','Escondido com você: '+kit,f"{u['selos']} selos"])
@@ -199,6 +200,7 @@ class Prison:
             if not life.pay(u,self.bail(u)):return 'Saldo insuficiente para a fiança.'
             self.free_now(name,'Fiança paga. Você está livre.')
             return p['msg']
+        if what=='julgar':return self.w.justice.ask(name)
         if what=='ligar':
             for n,q in self.w.online.items():
                 if n!=name:self.w.crime.tell(n,f'{name} ligou da prisão. Dá para pagar a fiança na Delegacia.')

@@ -18,6 +18,7 @@ GIGS={
     'fiscal':('Fiscal','office','Vistorie o local','cone'),
     'mutirao':('Mutirão','','Recolha o lixo','trash'),
     'carga':('Carga da loja','','Pegue as caixas','parcel'),
+    'pericia':('Investigação','','Procure pistas aqui','cone'),
     'patrulha':('Policial','police','Verifique o local','cone'),
 }
 AREA={'carteiro':24.0}
@@ -108,6 +109,7 @@ class Gigs:
         p,u=self.w.online[name],self.w.data['accounts'][name]
         g=p['gig']
         if g['kind']=='carga':return self.w.firms.haul(name)
+        if g['kind']=='pericia':return self.w.justice.clue(name)
         if g['kind']=='eletricista':
             self.w.life.start(p,'poste',g['i'],2,self.w.life.level(u,'eletricista'))
             return 'Conserte a fiação!'

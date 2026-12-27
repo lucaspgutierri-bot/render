@@ -54,6 +54,7 @@ class Phone:
         elif at in SAME:
             title,rows=self.w.town.page(name,SAME[at])
         elif at=='policia':title,rows,note=self.w.cases.page(name)
+        elif at=='autos':title,note,rows=self.w.justice.record(name)
         elif at=='empresa' or at[:2] in ('f_','g_','n_','v_'):
             title,note,rows=self.w.firms.screen(name,at)
             if at[0]=='n' and note and self.w.firms.of(int(at[2:])):to='placa'
@@ -143,7 +144,7 @@ class Phone:
         if at is None:return ''
         if what=='voltar':
             if at[:2] in ('g_','n_','v_'):p['phone']='f_'+at[2:]
-            else:p['phone']={'f_':'empresa','m_':'mensagens','c_':'contatos','d_':'m_'+at[2:],'r_':'moderacao','a_':'pessoas'}.get(at[:2],{'aparelho':'perfil','pessoas':'moderacao'}.get(at,'home'))
+            else:p['phone']={'f_':'empresa','m_':'mensagens','c_':'contatos','d_':'m_'+at[2:],'r_':'moderacao','a_':'pessoas'}.get(at[:2],{'aparelho':'perfil','pessoas':'moderacao','autos':'policia'}.get(at,'home'))
             return ''
         if what not in [r[0] for r in self.screen(name)['rows']] or what.startswith('info_'):return ''
         if what=='mapa':
@@ -152,12 +153,13 @@ class Phone:
         if what=='denunciar' and at.startswith('m_'):
             p['phone']='d_'+at[2:]
             return ''
-        if at in ('home','contatos','mensagens','moderacao','pessoas','empresa') or what[:2] in ('g_','n_','v_') and at[:2]=='f_' or what=='aparelho' or what.startswith('a_'):
+        if at in ('home','contatos','mensagens','moderacao','pessoas','empresa') or what[:2] in ('g_','n_','v_') and at[:2]=='f_' or what in ('aparelho','autos') or what.startswith('a_'):
             p.update(phone=what,code='')
             if what.startswith('m_') and what[2:] in u['chats']:u['chats'][what[2:]]['new']=0
             return ''
         text=''
         if at[:2] in ('f_','g_','v_'):text=self.w.firms.manage(name,at,what)
+        elif at=='policia' and what[:2]=='j_':text=self.w.justice.join(name,what)
         elif what=='ligar_190':text=self.w.cases.call(name)
         elif what=='convidar':
             from life import NAMES

@@ -165,7 +165,7 @@ class Crime:
         if what=='shop':
             kind=KINDS[i]
             if kind=='police':
-                rows=self.w.cases.rows(name)
+                rows=self.w.cases.rows(name)+self.w.justice.desk(name)
                 if u['heat']>=1:rows.append(['entregar','Entregar-se à polícia','Pena menor'])
                 for n in self.prisoners(name)[:2]:rows.append(['soltar_'+n,'Pagar a fiança de '+n,f'{self.w.prison.bail(self.user(n))} EC'])
                 if u['ficha']:rows.append(['limpar',f"Advogado: limpar a ficha ({u['ficha']})",'200 EC'])
@@ -192,6 +192,7 @@ class Crime:
             case=self.w.cases.act(name,what,i)
             if case is not None:return case
         if what not in [r[0] for r in self.rows(name,where,i)]:return None
+        if what=='pericia':return self.w.justice.investigate(name)
         if what=='entregar':
             self.arrest(name,.5)
             return p['msg']
@@ -324,7 +325,9 @@ class Crime:
         u['cash']-=fine
         x,z=self.w.prison.world(*self.w.prison.cell(6))
         lost=u['gun']
+        ran=u['fuga']
         u.update(heat=0.0,loot=0,jail=float(round((45+30*stars+40*u['fuga'])*ease)),ficha=u['ficha']+1,x=x,z=z,carry=False,gun=False,ammo=0,kind=0,fuga=False,kit=[],tunnel=0)
+        self.w.justice.write(name,back,lost,ease<1,ran)
         self.w.town.report('Polícia prendeu '+name)
         if p['level']:p['level']=0
         p.update(carry=False,down=0,hurt=0.0,shift=None,busy=0,back=None,talk=-1,gig=None,held=0,armed=False,mask=False,hands=False,cuffs=True,seat=-1,cam=-1,tab='',
@@ -416,7 +419,7 @@ class Crime:
         for name,p in list(self.w.online.items()):
             u=self.user(name)
             if u['jail']>0:
-                if p['scene']:continue
+                if p['scene'] or self.w.justice.holds(name):continue
                 u['jail']-=dt
                 if u['jail']<=0:self.w.prison.free_now(name,'Pena cumprida. Comece de novo!')
                 continue

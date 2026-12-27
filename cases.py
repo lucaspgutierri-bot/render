@@ -138,8 +138,8 @@ class Cases:
 
     # -------------------------------------------------------------- the phone
     def page(self,name):
-        rows=[['ligar_190','Ligar 190: crime aqui agora','']]
-        mine=[c for c in reversed(self.list) if c['told']==name][:5]
+        rows=[['ligar_190','Ligar 190: crime aqui agora','']]+self.w.justice.rows(name)
+        mine=[c for c in reversed(self.list) if c['told']==name][:4]
         rows+=[[f"info_{c['id']}",f"Boletim nº {c['id']} • {c['place']}",{'investigando':'Em investigação','resolvido':'Resolvido','arquivado':'Arquivado'}.get(c['state'],'Aberto')] for c in mine]
         return 'Polícia • 190',rows,'' if mine else 'Para registrar uma ocorrência, vá à Delegacia.'
 

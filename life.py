@@ -4,7 +4,7 @@ The server owns every rule. Clients receive a ready-made menu for the current
 place and send back the id of the chosen row.
 """
 import math,random,time
-from plan import LOTS,STORES,KINDS,ITEMS,FULL,HOUSE,SUITE,TOWER,PLANS,CAMS,plan,spots
+from plan import LOTS,STORES,KINDS,ITEMS,FULL,HOUSE,SUITE,TOWER,PLANS,CAMS,COURT_AT,plan,spots
 from decor import REFORM
 import style
 
@@ -121,6 +121,7 @@ class Life:
         if p['car']>=0 or p['down']>0 or p['busy']>0 or p['evict'] or p['scene'] or p['task'] or p['hands'] or p['fly']:return None
         if p['cam']>=0:return 'cam',p['cam']
         if self.w.cinema.at(p):return 'sala',0
+        if self.w.justice.at(p):return 'tribunal',0
         if p['level']>=SUITE:return 'quarto',self.w.data['accounts'][p['name']]['hotel']['at']
         if self.w.prison.inside(p):return ('prisao',0) if self.w.data['accounts'][p['name']]['jail']>0 else None
         if p['armed']:
@@ -158,6 +159,7 @@ class Life:
         crime=self.w.crime
         if what=='prisao':return self.w.prison.menu(name)
         if what=='sala':return self.w.cinema.menu(name)
+        if what=='tribunal':return self.w.justice.menu(name)
         if what=='assalto':return self.w.holdup.menu(name,i)
         if what=='cam':return dict(id=f'c{i}',title=f'Câmera {i+1} • {CAMS[i][5]}',hint='Câmeras',rows=[['cam_mais','Próxima câmera',''],['cam_menos','Câmera anterior',''],['cam_sair','Sair das câmeras','']])
         if what=='quarto':return self.w.hotel.menu(name)
@@ -176,6 +178,7 @@ class Life:
             rows+=stay+[[k,g[0],f'{self.price(k,g[1],i)} EC'] for k,g in GOODS[kind].items() if len(stay)<2]+self.w.town.links(kind)
             if kind=='fashion':rows.append(['provador','Provar e comprar roupas','Ver peças'])
             if firm and firm[0][0]!='gerir':rows+=firm       # what is for sale keeps its number
+            if i==COURT_AT:rows.append(['forum','Entrar no Fórum',self.w.justice.t and 'Julgamento hoje' or 'Visita'])
             rows+=self.w.gigs.rows(name,i)+self.company(u,('shop',i))+crime.rows(name,what,i)
             return dict(id=f's{i}',title=self.w.firms.name(i),hint='Serviços',rows=rows[:9])
         if what=='home':
@@ -264,9 +267,9 @@ class Life:
         place=self.place(p)
         if not place:return ''
         kind,i=place
-        if kind in ('prisao','sala','assalto','cam'):
+        if kind in ('prisao','sala','tribunal','assalto','cam'):
             if what=='abrir':return ''
-            return self.w.prison.act(name,what) if kind=='prisao' else self.w.cinema.act(name,what) if kind=='sala' else self.w.holdup.act(name,what,i) if kind=='assalto' else self.w.cases.watch(name,what)
+            return self.w.prison.act(name,what) if kind=='prisao' else self.w.cinema.act(name,what) if kind=='sala' else self.w.justice.act(name,what) if kind=='tribunal' else self.w.holdup.act(name,what,i) if kind=='assalto' else self.w.cases.watch(name,what)
         if what=='abrir':
             p['tab']=''
             if kind=='npc':
@@ -288,6 +291,7 @@ class Life:
         if kind=='shop':
             served=self.w.service.act(name,what,i)
             if served is not None:return served
+            if what=='forum' and i==COURT_AT and not p['carry']:return self.w.justice.visit(name)
             firm=self.w.firms.act(name,what,i)
             if firm is not None:
                 self.w.save()
