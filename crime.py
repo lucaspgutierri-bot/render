@@ -397,10 +397,14 @@ class Crime:
     def sees(self,o,p):
         """Walls hide the suspect. A house with the front door closed hides them completely."""
         d=dist((o.x,o.z),(p['x'],p['z']))
-        if p['level'] or d>16:return False
+        if p['level'] or d>16 or self.aloft(p):return False
         i=self.w.life.home(p)
         if i>=0 and not self.w.data['lots'][i]['open'][0]&1:return False
         return d<7 or not self.w.sheltered(p)
+
+    def aloft(self,p):
+        """In a helicopter off the ground."""
+        return p['car']>=0 and self.w.mobility.fleet[p['car']].y>2.5
 
     def suspect(self,name):
         p=self.w.online.get(name)
@@ -534,6 +538,7 @@ class Crime:
             if dist((x,z),(o.x,o.z))>.9:self.chase(o,x,z,self.fields[o.name],dt)
             else:o.moving=False
             reach=2.7 if p['car']>=0 else 1.15
+            if p['car']>=0:reach+=self.w.mobility.fleet[p['car']].box.w-.95
             if d<reach and self.sees(o,p) and (p['car']<0 or abs(sim.fleet[p['car']].speed)<1.2):
                 p['held']=p.get('held',0)+dt
                 o.say='Você está preso!'

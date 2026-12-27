@@ -1,7 +1,7 @@
 """EcoCoin Life 2 server. Python 3.12. Local by default; ECO_ONLINE=1 opens it to the internet (online.py)."""
 from pathlib import Path
 import asyncio, hashlib, hmac, json, math, os, sys, threading, time, webbrowser
-from plan import LOTS, DEPOTS, STORES, TREES, CENTRES, LIGHTS, BENCHES, ROOMS, PLANS, TOWER, HOUSE, LIFT, LAND, SUITE, EDGE, CINE, CINEMAS, CAMS, plan
+from plan import LOTS, DEPOTS, STORES, TREES, CENTRES, LIGHTS, BENCHES, ROOMS, PLANS, TOWER, HOUSE, LIFT, LAND, SUITE, EDGE, CINE, CINEMAS, CAMS, plan, deck
 from mobility import Mobility,Box
 from life import Life
 import style,guard
@@ -21,6 +21,9 @@ from cases import Cases
 from service import Service
 from cinema import Cinema
 from admin import Admin
+from rides import Rides
+from events import Events
+from firms import Firms
 import account
 import online
 import shutil
@@ -32,7 +35,7 @@ DB = ROOT / 'local.json'
 WEB = ROOT.parent / 'web'
 DEPOT = DEPOTS[0]
 STAGES = 5
-VERSION = 18      # snapshot format, the same in main.gd
+VERSION = 19      # snapshot format, the same in main.gd
 RATE = 1          # steps between snapshots; the public server uses 2
 
 def seal(key):
@@ -119,6 +122,9 @@ class World:
         self.service=Service(self)
         self.cinema=Cinema(self)
         self.admin=Admin(self)
+        self.rides=Rides(self)
+        self.events=Events(self)
+        self.firms=Firms(self)
         self.tick = 0
 
     def save(self):
@@ -170,7 +176,7 @@ class World:
         self.life.enter(self.online[name])
         self.phone.enter(self.online[name])
         self.hotel.enter(self.online[name])
-        for part in (self.scenes,self.prison,self.holdup,self.cases,self.service,self.cinema,self.admin):part.enter(self.online[name])
+        for part in (self.scenes,self.prison,self.holdup,self.cases,self.service,self.cinema,self.admin,self.rides,self.events,self.firms):part.enter(self.online[name])
         self.online[name].update(dress=user['jail']>0 or user['fuga'],cell=6 if user['jail']>0 else -1)
         return name
 
@@ -208,7 +214,7 @@ class World:
         if op=='f':
             if p['down']>0:return 'Espere se levantar.'
             return self.mobility.board(self,name)
-        if p['car']>=0:return 'Estacione e saia do veículo primeiro.'
+        if p['car']>=0:return (self.rides.fish(name) if op=='e' else '') or 'Estacione e saia do veículo primeiro.'
         if p['down']>0:return 'Espere se levantar.'
         def near(x,z,r=3):
             return math.hypot(p['x']-x,p['z']-z)<=r
@@ -398,7 +404,7 @@ class World:
         if p['level']>=SUITE:return 'Descer à recepção' if self.hotel.at_door(p) else ''
         wanted=self.gigs.arrestable(name)
         if wanted:return 'Prender '+wanted
-        if self.gigs.here(p):return {'gari':'Recolher o lixo','mutirao':'Recolher o lixo','fiscal':'Vistoriar','carteiro':'Entregar','eletricista':'Consertar','patrulha':'Verificar'}[p['gig']['kind']]
+        if self.gigs.here(p):return {'gari':'Recolher o lixo','mutirao':'Recolher o lixo','fiscal':'Vistoriar','carteiro':'Entregar','eletricista':'Consertar','patrulha':'Verificar','carga':'Entregar as caixas' if p['gig']['i'] else 'Pegar as caixas'}[p['gig']['kind']]
         near=self.reach(p)
         if not near:return ''
         kind,i,k=near
@@ -415,7 +421,8 @@ class World:
             i=min(range(len(LOTS)),key=lambda j:math.hypot(x-LOTS[j][0],z-LOTS[j][1]+2))
             return self.house(self.data['lots'][i],level,x-LOTS[i][0],z-LOTS[i][1])
         if x>EDGE:return self.prison.solid(x,z)
-        if not (-94<x<104 and -96<z<72):return True
+        if not (-94<x<104 and -96<z<72):return not deck(x,z)
+        if self.events.solid(x,z):return True
         cell=(int(x//4),int(z//4))
         near=GRID.get(cell)
         if near is None:near=GRID[cell]=around(*cell)
@@ -469,7 +476,7 @@ class World:
         self.life.advance(dt)
         self.mobility.routine.advance(dt)
         self.crime.advance(dt)
-        for part in (self.scenes,self.prison,self.holdup,self.cases,self.service,self.cinema):part.advance(dt)
+        for part in (self.scenes,self.prison,self.holdup,self.cases,self.service,self.cinema,self.rides,self.events,self.firms):part.advance(dt)
         self.gigs.advance(dt)
         self.town.advance(dt)
         self.phone.advance(dt)
@@ -494,7 +501,7 @@ class World:
         """What everybody receives in full, whatever the distance."""
         m=self.mobility
         return dict(version=VERSION,guards=self.hotel.guards(),weather=self.weather.snapshot(),town=self.town.snapshot(),chats=m.routine.snapshot(),
-            scars=m.scars(),police=m.police(),events=[e[1] for e in m.events],seconds=round(self.data['seconds'],2))
+            scars=m.scars(),police=m.police(),signs=self.firms.signs(),events=[e[1] for e in m.events],seconds=round(self.data['seconds'],2))
 
     def watching(self,name):
         """The place whose surroundings the player receives."""
@@ -503,13 +510,13 @@ class World:
 
     def shared(self):
         """What everybody sees, whole. Used by the tests; the delivery uses common() and rows()."""
-        return dict(version=VERSION,guards=self.hotel.guards(),weather=self.weather.snapshot(),town=self.town.snapshot(),chats=self.mobility.routine.snapshot(),**self.mobility.snapshot(),
+        return dict(version=VERSION,guards=self.hotel.guards(),weather=self.weather.snapshot(),town=self.town.snapshot(),signs=self.firms.signs(),chats=self.mobility.routine.snapshot(),**self.mobility.snapshot(),
             people=[{k:p[k] for k in ('name','x','z','a','walk','carry','gesture','shirt','running','car','fall','level','armed','mask','dress','cuffs')}|dict(gesture='evicted' if p['evict'] else p['gesture'] or ('phone' if p['phone'] is not None else ''),down=round(p['down'],2),look=self.data['accounts'][p['name']]['look']) for p in self.online.values()],
             lots=self.data['lots'],seconds=self.data['seconds'])
 
     def personal(self,name):
         player,user=self.online[name],self.data['accounts'][name]
-        return dict(stay=self.hotel.snapshot(name),phone=self.phone.snapshot(name),mail=self.phone.mail(name),life=self.life.snapshot(name),law=self.crime.snapshot(name),gig=self.gigs.snapshot(name) or self.service.snapshot(name),
+        return dict(stay=self.hotel.snapshot(name),phone=self.phone.snapshot(name),mail=self.phone.mail(name),life=self.life.snapshot(name),law=self.crime.snapshot(name),gig=self.events.task(name) or self.gigs.snapshot(name) or self.service.snapshot(name) or self.rides.snapshot(name),event=self.events.snapshot(name),
             adm=self.admin.snapshot(name),team=self.admin.staff(name),jail=self.prison.snapshot(name),cine=self.cinema.snapshot(name),cam=player['cam'],**self.scenes.snapshot(name),**self.holdup.snapshot(name),
             prompt=self.prompt(name),level=player['level'],car=player['car'],order=user['order'],cash=user['cash'],energy=player['energy'],msg=player['msg'],seq=player['seq'])
 

@@ -17,6 +17,7 @@ GIGS={
     'taxi':('Taxista','lobby','Busque o passageiro','pessoa'),
     'fiscal':('Fiscal','office','Vistorie o local','cone'),
     'mutirao':('Mutirão','','Recolha o lixo','trash'),
+    'carga':('Carga da loja','','Pegue as caixas','parcel'),
     'patrulha':('Policial','police','Verifique o local','cone'),
 }
 AREA={'carteiro':24.0}
@@ -106,6 +107,7 @@ class Gigs:
     def use(self,name):
         p,u=self.w.online[name],self.w.data['accounts'][name]
         g=p['gig']
+        if g['kind']=='carga':return self.w.firms.haul(name)
         if g['kind']=='eletricista':
             self.w.life.start(p,'poste',g['i'],2,self.w.life.level(u,'eletricista'))
             return 'Conserte a fiação!'
@@ -158,6 +160,7 @@ class Gigs:
     def taxi(self,name,p,g):
         if p['car']<0:return ''
         car=self.w.mobility.fleet[p['car']]
+        if car.kind or name in car.riders:return ''
         if g['aboard'] and car.impact>g['impact']:
             g['hits']+=car.impact-g['impact']
             g['impact']=car.impact
@@ -183,6 +186,7 @@ class Gigs:
         if not g:return None
         x,z=g['points'][g['i']]
         title,_,text,prop=GIGS[g['kind']]
+        if g['kind']=='carga' and g['i']:text='Entregue em '+self.w.firms.name(g['firm'])
         if g['kind']=='taxi':
             if g['aboard']:text,prop='Leve ao destino',''
             elif self.w.online[name]['car']<0:text='Pegue um carro • F'

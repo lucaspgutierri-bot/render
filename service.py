@@ -56,20 +56,23 @@ class Service:
         p,u=self.w.online[name],self.user(name)
         kind=KINDS[j]
         if self.banned(u,kind):return 'O gerente dispensou você hoje. Volte amanhã.'
+        why=self.w.firms.refuse_work(name,j)
+        if why:return why
+        if self.w.firms.short(j):return 'A loja está sem estoque.'
         if j in self.shifts:return f'{self.worker(j)} já está atendendo aqui.'
         if p['gig'] or p['work']>=0:return 'Termine o outro trabalho antes.'
-        self.shifts[j]=dict(name=name,queue=[],served=0,angry=0,gone=0.0,wait=1.0,tips=0,quick=0,done=0)
+        self.shifts[j]=dict(name=name,queue=[],served=0,angry=0,gone=0.0,wait=1.0,tips=0,quick=0,done=0,part=0)
         p['work']=j
         return 'Você está atendendo. Siga a marca e entregue no balcão.'
 
-    def order(self,j,who,what,label):
+    def order(self,j,who,what,label,paid=0):
         a,b=self.random.sample(self.stations(j),2) if len(self.stations(j))>1 else self.stations(j)*2
         texts=STEPS.get(KINDS[j],STEPS['market'])
-        self.shifts[j]['queue'].append(dict(who=who,what=what,label=label,t=0.0,step=0,stops=[(a,texts[0]),(b,texts[1]),((0,-.75),'Entregue no balcão')]))
+        self.shifts[j]['queue'].append(dict(who=who,what=what,label=label,paid=paid,t=0.0,step=0,stops=[(a,texts[0]),(b,texts[1]),((0,-.75),'Entregue no balcão')]))
 
-    def buy(self,name,j,what,label):
+    def buy(self,name,j,what,label,paid):
         """A player ordered something in a shop with a player at work."""
-        self.order(j,name,what,label)
+        self.order(j,name,what,label,paid)
         q=self.shifts[j]['queue']
         q.insert(1 if len(q)>1 and q[0]['step'] else 0,q.pop())
         self.w.crime.tell(self.worker(j),f'{name} pediu: {label.lower()}. Capriche!')
@@ -105,6 +108,7 @@ class Service:
         s['done']+=1
         s['served']+=max(1,4-int(o['t']/9))
         p.update(gesture='wave',duration=.9)
+        s['part']+=self.w.firms.sale(j,o['paid'],name)
         if o['who'] in self.w.online:
             q,v=self.w.online[o['who']],self.user(o['who'])
             q['served']=dict(j=j,by=name,left=60.0,told=False)
@@ -131,6 +135,7 @@ class Service:
         u['jobs'][kind]=u['jobs'].get(kind,0)+round(20*share)
         life.add(u,{0:-7,1:-7,2:-6,3:-5,4:-3,5:8})
         text=(why or f"Turno concluído: {s['done']} atendidos")+f', +{pay} EC.'
+        if s['part']:text+=f" Sua parte nas vendas: {s['part']} EC."
         if s['angry']:text+=f" {s['angry']} reclamação(ões) no caminho."
         new=life.level(u,kind)
         if new>old:
@@ -142,8 +147,7 @@ class Service:
 
     def give_back(self,o,j):
         if o['who'] in self.w.data['accounts']:
-            from life import GOODS
-            self.user(o['who'])['cash']+=self.w.life.price(o['what'],GOODS[KINDS[j]][o['what']][1])
+            self.user(o['who'])['cash']+=o['paid']
             self.w.crime.tell(o['who'],'O pedido foi cancelado e o dinheiro voltou.')
 
     # ------------------------------------------------------------ complaints
@@ -172,6 +176,7 @@ class Service:
             p['served']['told']=True
             by=p['served']['by']
             if s and s['name']==by:s['tips']+=6
+            self.w.firms.praise(j,3)
             self.w.crime.tell(by,f'{name} elogiou o seu atendimento!')
             return 'O gerente anotou o elogio.'
         if what=='reclamar' and s and s['name']!=name:
@@ -188,6 +193,7 @@ class Service:
     def complain(self,j,text):
         s=self.shifts[j]
         s['angry']+=1
+        self.w.firms.praise(j,-5)
         if s['angry']<LIMIT:
             self.w.crime.tell(s['name'],f"{text}. {s['angry']} de {LIMIT}: na próxima você pode perder o emprego.")
             return
@@ -228,8 +234,12 @@ class Service:
                     from life import NAMES,GOODS
                     here=self.w.mobility.routine.buyers(j)
                     who=NAMES[self.random.choice(here)] if here else self.random.choice(REGULARS)
-                    goods=[g[0] for g in GOODS[KINDS[j]].values()] or ['Atendimento']
-                    self.order(j,'~'+who,'',self.random.choice(goods))
+                    if self.w.firms.short(j):
+                        self.w.crime.tell(s['name'],self.finish(s['name'],'O estoque acabou. Turno encerrado'))
+                        continue
+                    goods=[g[:2] for g in GOODS[KINDS[j]].values()] or [('Atendimento',0)]
+                    label,value=self.random.choice(goods)
+                    self.order(j,'~'+who,'',label,self.w.firms.price(j,value))
         for p in self.w.online.values():
             if p['served']:
                 p['served']['left']-=dt

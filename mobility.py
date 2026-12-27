@@ -2,7 +2,7 @@
 from bisect import bisect_left,bisect_right
 from operator import itemgetter
 from math import sin, cos, pi, tan, hypot, sqrt, ceil, atan2
-from plan import STREETS_X, STREETS_Z, STORES, LIGHTS, TREES, CENTRES, BENCHES, DEPOTS, LOTS
+from plan import STREETS_X, STREETS_Z, STORES, LIGHTS, TREES, CENTRES, BENCHES, DEPOTS, LOTS, RIDES, QUAY, PAD, BAY, COAST, RISE
 
 def clamp(x,low,high):
     return min(high,max(low,x))
@@ -92,7 +92,38 @@ def pedestrian(i,t):
     return edges[0][0]
 
 HALF_W,HALF_L=.948,2.24
-REACH=3.6
+REACH=5.0        # no vehicle reaches farther than this from its centre
+# half width, half length, wheelbase, acceleration, top speed, reverse, steering, brakes, seats, name
+CAR=(HALF_W,HALF_L,2.65,4.85,22,-6,.575,12.2,4,'carro')
+SPECS=[CAR,(.42,1.05,1.45,7.4,27,-2,.62,13.0,2,'moto'),(1.25,4.7,5.6,2.9,16,-4,.7,8.5,9,'ônibus'),
+    (1.15,3.0,3.6,3.7,17,-3.5,.55,2.6,4,'barco'),(1.3,4.4,0,6.5,26,-7,0,6.5,4,'helicóptero')]
+MOTO,BUS,BOAT,HELI=1,2,3,4
+SKY=60.0         # highest a helicopter goes
+HIGH=2.5         # above this nothing on the street touches it
+DECKS=[Box(QUAY[0],(QUAY[1]+QUAY[2])/2,0,QUAY[3],(QUAY[2]-QUAY[1])/2),Box(PAD[0],PAD[1],0,PAD[2],PAD[2])]
+SHORE=Box((COAST[0]+COAST[2])/2,(COAST[1]+COAST[3])/2,0,(COAST[2]-COAST[0])/2,(COAST[3]-COAST[1])/2)
+ROOFS=[(Box(x,z+.25,0,6.42,5.33),5.6+(floors-1)*3.16) for x,z,_,floors in STORES]
+
+def ashore(b):
+    """A boat hits the coast, the quay or the foot of the mountains."""
+    return hypot(b.x-BAY[0],b.z-BAY[1])+b.l>BAY[2] or b.overlaps(SHORE) or any(b.overlaps(d) for d in DECKS)
+
+def below(b,lots):
+    """Height of whatever is under a helicopter. The sea counts as one metre: nobody lands on it."""
+    if hypot(b.x-BAY[0],b.z-BAY[1])+b.l>BAY[2]:return 99.0
+    top=0.0
+    if not b.overlaps(SHORE) and not any(abs(b.x-d.x)<d.w and abs(b.z-d.z)<d.l for d in DECKS):top=1.0
+    for v,h in ROOFS:
+        if h>top and b.overlaps(v):top=h
+    for v in STATIC[len(STORES):]:
+        if top<2.9 and b.overlaps(v):top=2.9
+    for x,z,r in POLES:
+        # The wide ones are the fountains.
+        h=2.9 if r>1 else 8.6
+        if top<h and b.touches(x,z,r):top=h
+    for (x,z),l in zip(LOTS,lots):
+        if l['step'] and b.overlaps(Box(x,z-2.1,0,4.46,4.56)):top=max(top,RISE*l['floors']+3)
+    return top
 WRECK=100
 
 def touchpoint(a,b):
@@ -302,20 +333,70 @@ class LaneCar(Body):
         self.yaw=yaw
 
 class DriveCar(Body):
-    def __init__(self,x,z,a):
+    def __init__(self,x,z,a,kind=0):
         self.home=(x,z,a)
+        self.kind=kind
+        self.spec=SPECS[kind]
         self.seat=''
+        self.riders=[]      # passengers, in the order of the seats
+        self.y=0.0
+        self.vy=0.0
+        self.spin=0.0       # rotor, from 0 to 1
         self.impact=0
         self.place(x,z,a)
 
     def place(self,x,z,a):
         self.heal()
-        self.box=Box(x,z,a)
+        self.box=self.at(x,z,a)
         self.a=a
+        self.y=self.vy=self.spin=0.0
         self.speed=0
         self.steer=0
         self.brake=True
         self.push=[0.0,0.0]
+
+    def at(self,x,z,a):return Box(x,z,a,self.spec[0],self.spec[1])
+    def wall(self,b,lots):return ashore(b) if self.kind==BOAT else solid(b,lots)
+    def full(self):return len(self.riders)>=self.spec[8]-1
+
+    def fly(self,sim,p,scene,dt,expired):
+        """Helicopter: W and S push, A and D turn, up and down with their own keys."""
+        x,gas,_=p['move']
+        up=p['up']
+        gas=-gas
+        if expired:x=gas=up=0
+        if self.fire:up=-1
+        self.spin=toward(self.spin,1,dt*.45)
+        floor=below(self.box,scene.lots)
+        down=self.y<=floor+.02
+        if self.spin<1 or down and up<=0:
+            up=min(up,0)
+            gas=x=0
+        self.brake=down
+        self.steer=toward(self.steer,-x*1.15,dt*2.4)
+        top=self.spec[4] if gas>0 else -self.spec[5]
+        self.speed=toward(self.speed,gas*top,dt*(self.spec[3] if abs(gas)>.05 else 5.5))
+        self.vy=toward(self.vy,up*7.5,dt*10)
+        a=(self.a+self.steer*dt+pi)%(2*pi)-pi
+        b=self.at(self.box.x-sin(a)*self.speed*dt,self.box.z-cos(a)*self.speed*dt,a)
+        if below(b,scene.lots)>self.y+.05:
+            force=abs(self.speed)
+            if force>2.5:
+                self.impact+=1
+                self.hurt(sim,force*.75,b.x-b.l*b.s,b.z-b.l*b.c)
+                sim.emit('crash',b.x,b.z,min(1,force/16))
+                p['seq']+=1
+                p['msg']='Batida! Suba antes de passar por cima.'
+            self.speed*=-.25
+        else:self.a,self.box=a,b
+        floor=below(self.box,scene.lots)
+        y=self.y+self.vy*dt
+        if y<HIGH and self.vy<0 and sim.contact(self.box,scene.people,ignore=self):y=max(self.y,HIGH)
+        if y<=floor:
+            if self.vy<-6.4 and self.y>floor:self.hurt(sim,3.4,self.box.x,self.box.z)
+            y,self.vy=floor,0.0
+        self.y=min(SKY,y)
+        p.update(x=self.box.x,z=self.box.z,a=self.a,walk=False,running=False)
 
     def velocity(self):
         return -sin(self.a)*self.speed+self.push[0],-cos(self.a)*self.speed+self.push[1]
@@ -325,10 +406,15 @@ class DriveCar(Body):
         if self.wreck:
             self.wreck-=dt
             if self.wreck<=0:
-                b=Box(*self.home)
-                if sim.contact(b,scene.people,ignore=self) or solid(b,scene.lots):self.wreck=1
+                b=self.at(*self.home)
+                if sim.contact(b,scene.people,ignore=self) or self.wall(b,scene.lots):self.wreck=1
                 else:self.place(*self.home)
             return
+        if self.kind==HELI and not self.seat:
+            # Nobody holds the stick: it comes down slowly where it is.
+            self.spin=toward(self.spin,0,dt*.3)
+            if self.y>0:self.y=max(below(self.box,scene.lots),self.y-3*dt)
+            self.speed=0
         if self.fire:
             self.fire-=dt
             if self.fire<=0:
@@ -337,39 +423,41 @@ class DriveCar(Body):
         if abs(self.push[0])+abs(self.push[1])<.12:
             self.push=[0.0,0.0]
             return
-        b=Box(self.box.x+self.push[0]*dt,self.box.z+self.push[1]*dt,self.a)
-        if solid(b,scene.lots) or sim.contact(b,scene.people,ignore=self):self.push=[0.0,0.0]
+        b=self.at(self.box.x+self.push[0]*dt,self.box.z+self.push[1]*dt,self.a)
+        if self.wall(b,scene.lots) or sim.contact(b,scene.people,ignore=self):self.push=[0.0,0.0]
         else:self.box=b
         k=max(0,1-3.4*dt)
         self.push=[self.push[0]*k,self.push[1]*k]
 
     def drive(self,sim,p,scene,dt,expired):
+        if self.kind==HELI:return self.fly(sim,p,scene,dt,expired)
         lots=scene.lots
+        _,_,base,force,top,back,wheel,stop,_,_=self.spec
         x,gas,brake=p['move']
         if expired:x,gas,brake=0,0,True
         if self.fire:gas,brake=0,True
         gas=-gas
-        steer_limit=.575/(1+abs(self.speed)*.055)
+        steer_limit=wheel/(1+abs(self.speed)*.055)
         self.steer=toward(self.steer,-x*steer_limit,dt*(2.2 if abs(x)<.1 else 1.65))
         self.brake=brake or self.speed*gas<-.15
         power=1-.45*self.damage/WRECK
         # A wet road needs almost twice the distance to stop.
-        grip=1-.42*sim.wet
-        if brake:self.speed=toward(self.speed,0,12.2*grip*dt)
+        grip=1-.42*sim.wet*(self.kind!=BOAT)
+        if brake:self.speed=toward(self.speed,0,stop*grip*dt)
         elif abs(gas)>.05:
-            self.speed+=dt*gas*(8.3*grip if self.brake else 4.85*power*(1-.15*sim.wet) if gas>0 else 3.7)
+            self.speed+=dt*gas*(stop*.68*grip if self.brake else force*power*(1-.15*sim.wet) if gas>0 else force*.76)
         else:self.speed=toward(self.speed,0,dt*(1.58+.008*self.speed**2))
         road=min(min(abs(self.box.x-x) for x in STREETS_X),min(abs(self.box.z-z) for z in STREETS_Z))<4.2
-        self.speed=clamp(self.speed,-6,22)
-        if not road and abs(self.speed)>13:self.speed=toward(self.speed,13 if self.speed>0 else -6,dt*9)
+        self.speed=clamp(self.speed,back,top)
+        if not road and self.kind!=BOAT and abs(self.speed)>13:self.speed=toward(self.speed,13 if self.speed>0 else back,dt*9)
         steps=max(1,ceil(abs(self.speed)*dt/.17))
         for _ in range(steps):
             dist=self.speed*dt/steps
-            da=dist*tan(self.steer)/2.65
+            da=dist*tan(self.steer)/base
             angle=self.a+da*.5
-            b=Box(self.box.x-dist*sin(angle),self.box.z-dist*cos(angle),self.a+da)
-            if abs(self.speed)>2.1:sim.run_over(scene,b,self)
-            wall=solid(b,lots)
+            b=self.at(self.box.x-dist*sin(angle),self.box.z-dist*cos(angle),self.a+da)
+            if abs(self.speed)>2.1 and self.kind!=BOAT:sim.run_over(scene,b,self)
+            wall=self.wall(b,lots)
             if wall or sim.contact(b,scene.people,ignore=self):
                 if wall and abs(self.speed)>2 and self.scrape(sim,scene,b,dist):continue
                 self.crash(sim,p,scene,b)
@@ -382,8 +470,8 @@ class DriveCar(Body):
         """Glancing blows slide along the wall instead of stopping dead."""
         for turn in (.05,-.05,.11,-.11):
             a=self.a+turn
-            c=Box(self.box.x-dist*sin(a),self.box.z-dist*cos(a),a)
-            if solid(c,scene.lots) or sim.contact(c,scene.people,ignore=self):continue
+            c=self.at(self.box.x-dist*sin(a),self.box.z-dist*cos(a),a)
+            if self.wall(c,scene.lots) or sim.contact(c,scene.people,ignore=self):continue
             side=-1 if turn<0 else 1
             force=abs(self.speed)*.24
             x=c.x+side*c.w*c.c-c.l*.7*c.s
@@ -426,8 +514,11 @@ class DriveCar(Body):
             self.hurt(sim,force*(.8 if other else 1),x,z)
             sim.emit('crash',x,z,min(1,force/16))
             if force>5:sim.panic(x,z,9)
+            if self.kind==MOTO and force>7 and not p['god']:
+                self.speed=0
+                sim.thrown.append((self,vx,vz))
             p['seq']+=1
-            p['msg']=('O carro vai explodir • Saia agora!' if self.fire else 'Carro muito danificado • cuidado'
+            p['msg']=('Vai explodir • Saia agora!' if self.fire else 'Muito danificado • cuidado'
                       if self.damage>=55 else 'Impacto • freie e manobre')
         self.speed=-speed*rebound if abs(speed)>4 else 0
         self.brake=True
@@ -435,7 +526,7 @@ class DriveCar(Body):
     def wire(self):
         return [round(self.box.x,3),round(self.box.z,3),round(self.a,4),round(self.speed,2),
                 round(self.steer,3),self.seat,self.brake,self.impact,
-                round(self.damage),self.flags(),self.dents]
+                round(self.damage),self.flags(),self.dents,round(self.y,1),self.riders]
 
 class Walker:
     """Pedestrian states: 0 routine, 1 on the ground, 2 standing up, 3 returning, 4 scared,
@@ -570,7 +661,7 @@ class Scene:
             stuck=bool(c.wreck or c.fire or c.stun>0)
             self.obstacles.append((c.box.x,c.box.z,c.box.rx,c.box.rz,stuck))
         for c in sim.patrols:self.obstacles.append((c.box.x,c.box.z,c.box.rx,c.box.rz,False))
-        for c in sim.fleet:
+        for c in sim.low():
             self.obstacles.append((c.box.x,c.box.z,c.box.rx,c.box.rz,True))
             vx,vz=c.velocity()
             if c.seat and hypot(vx,vz)>2:
@@ -603,6 +694,8 @@ class Mobility:
     def __init__(self):
         self.wet=0.0     # road wetness of this tick, from weather.py
         self.fleet=[DriveCar(cx+offset,cz+10.54,pi/2) for cx,cz in CENTRES for offset in (-8.6,8.0)]
+        self.fleet+=[DriveCar(x,z,a,k) for k,x,z,a in RIDES]
+        self.thrown=[]      # motorbikes whose riders fall at the end of the step
         self.traffic=[LaneCar(axis,lane,d,slot) for axis in (0,1) for lane in range(4)
                       for d in (-1,1) for slot in range(4)]
         self.crowd=[Walker(i) for i in range(40)]
@@ -627,13 +720,17 @@ class Mobility:
         self.serial+=1
         self.events.append((self.age,[self.serial,kind,round(x,2),round(z,2),round(power,2),who]))
 
+    def low(self):
+        """What the traffic can meet: nothing in the air, on the sea or on the quay."""
+        return [c for c in self.fleet if c.y<HIGH and c.box.z<74 and c.kind!=BOAT]
+
     # Most cars are far away. A plain distance check skips them before the exact test:
     # REACH is the largest half extent a car can have in any direction.
     def blocked(self,x,z):
         for group in (self.fleet,self.traffic,self.patrols):
             for c in group:
                 b=c.box
-                if -REACH<x-b.x<REACH and -REACH<z-b.z<REACH and b.touches(x,z):return True
+                if -REACH<x-b.x<REACH and -REACH<z-b.z<REACH and b.touches(x,z) and c.__dict__.get('y',0)<HIGH:return True
         return False
 
     def touching(self,b,ignore=None):
@@ -641,7 +738,7 @@ class Mobility:
         for group in (self.fleet,self.traffic,self.patrols):
             for c in group:
                 o=c.box
-                if -2*REACH<bx-o.x<2*REACH and -2*REACH<bz-o.z<2*REACH and c is not ignore and b.overlaps(o):return c
+                if -2*REACH<bx-o.x<2*REACH and -2*REACH<bz-o.z<2*REACH and c is not ignore and b.overlaps(o) and (group is not self.fleet or c.y<HIGH):return c
         return None
 
     def contact(self,b,people,ignore=None):
@@ -705,12 +802,12 @@ class Mobility:
         car.push=[0.0,0.0]
         self.emit('blast',x,z,1)
         name=getattr(car,'seat','')
-        if name:
-            self.park(world,name,True)
-            if hasattr(world,'town'):
-                world.town.dirty(name,1.5)
-                world.town.report('Carro explodiu no trânsito')
-            p=world.online[name]
+        if name and hasattr(world,'town'):
+            world.town.dirty(name,1.5)
+            world.town.report(car.spec[9].capitalize()+' explodiu na cidade')
+        for n in ([name] if name else [])+list(getattr(car,'riders',[])):
+            self.park(world,n,True)
+            p=world.online[n]
             d=max(.1,hypot(p['x']-x,p['z']-z))
             world.knock(p,(p['x']-x)/d*7,(p['z']-z)/d*7)
         for w in self.crowd:
@@ -731,38 +828,57 @@ class Mobility:
         self.panic(x,z,30)
 
     def park(self,world,name,force=False):
+        """The driver or a passenger gets out."""
         p=world.online[name]
         if p['car']<0:return ''
         car=self.fleet[p['car']]
-        if not force and not car.fire and abs(car.speed)>.35:return 'Pare o carro antes de sair.'
-        for lateral,longitudinal in [(-1.62,0),(1.62,0),(0,3.05),(0,-3.05),(-2.6,0),(2.6,0)]:
+        if not force and not car.fire:
+            if car.y>.4:return 'Pouse no chão antes de sair.'
+            if abs(car.speed)>.35:return 'Pare antes de sair.'
+        w,l=car.box.w+.67,car.box.l+.81
+        for lateral,longitudinal in [(-w,0),(w,0),(0,l),(0,-l),(-w-1,0),(w+1,0)]+([(d*k,v) for k in (2.4,3.2) for v in (0,-2,2) for d in (-1,1)] if car.kind==BOAT else []):
             x=car.box.x+car.box.c*lateral+car.box.s*longitudinal
             z=car.box.z-car.box.s*lateral+car.box.c*longitudinal
             if not world.blocked(x,z) and not self.blocked(x,z):break
         else:
-            if not force:return 'Saída bloqueada. Manobre primeiro.'
+            if not force:return 'Encoste no píer para sair.' if car.kind==BOAT else 'Saída bloqueada. Manobre primeiro.'
             x,z=0,8
-        car.seat=''
-        car.speed=car.steer=0
-        car.brake=True
-        p.update(x=x,z=z,car=-1,move=(0,0,False),last=0)
+        if car.seat==name:
+            car.seat=''
+            car.speed=car.steer=0
+            car.brake=True
+            message='Afaste-se!' if car.fire else 'Carro estacionado.' if car.kind==0 else f'Você saiu do {car.spec[9]}.' if car.kind!=MOTO else 'Moto estacionada.'
+        else:
+            if name in car.riders:car.riders.remove(name)
+            message='Você desceu.'
+        p.update(x=x,z=z,car=-1,move=(0,0,False),last=0,up=0)
         world.data['accounts'][name].update(x=x,z=z)
-        return 'Afaste-se do carro!' if car.fire else 'Carro estacionado.'
+        return message
 
     def board(self,world,name):
         p=world.online[name]
         if p['car']>=0:return self.park(world,name)
         if p['carry']:return 'Devolva os materiais antes de dirigir.'
-        options=[(hypot(c.box.x-p['x'],c.box.z-p['z']),i) for i,c in enumerate(self.fleet)
-                 if not c.seat and not c.fire and not c.wreck]
-        if not options or min(options)[0]>4.2:return 'Aproxime-se de um carro livre.'
+        # Long vehicles are reached along their whole side.
+        def gap(c):
+            dx,dz=p['x']-c.box.x,p['z']-c.box.z
+            side,along=abs(dx*c.box.c-dz*c.box.s),abs(dx*c.box.s+dz*c.box.c)
+            return hypot(max(0,side-c.box.w+HALF_W),max(0,along-c.box.l+HALF_L))
+        options=[(gap(c),i) for i,c in enumerate(self.fleet)
+                 if not c.fire and not c.wreck and c.y<.4 and (not c.seat or not c.full() and abs(c.speed)<1.2)]
+        if not options or min(options)[0]>4.2:return 'Aproxime-se de um veículo livre.'
         i=min(options)[1]
         car=self.fleet[i]
-        if any(world.blocked(p['x']+(car.box.x-p['x'])*j/10,p['z']+(car.box.z-p['z'])*j/10) for j in range(1,10)):
+        if car.kind!=BOAT and any(world.blocked(p['x']+(car.box.x-p['x'])*j/10,p['z']+(car.box.z-p['z'])*j/10) for j in range(1,10)):
             return 'Aproxime-se pelo lado da porta.'
-        car.seat=name
-        p.update(car=i,walk=False,running=False,x=car.box.x,z=car.box.z,a=car.a,move=(0,0,True),last=0)
-        return 'Boa viagem!'
+        driver=not car.seat
+        if driver:car.seat=name
+        else:car.riders.append(name)
+        p.update(car=i,walk=False,running=False,x=car.box.x,z=car.box.z,a=car.a,move=(0,0,True),last=0,armed=False)
+        if not driver:
+            world.crime.tell(car.seat,f'{name} entrou de passageiro.')
+            return f'Você vai de passageiro com {car.seat}.'
+        return ('Boa viagem!','Segure firme!','Siga as marcas e pare nos pontos.','Boa navegação! E lança a linha.','Espaço sobe, C desce.')[car.kind]
 
     def advance(self,world,dt,now):
         self.age+=dt
@@ -776,6 +892,13 @@ class Mobility:
                 p=world.online[car.seat]
                 car.drive(self,p,scene,dt,now-p['last']>.45)
             car.idle(self,scene,dt)
+            for n in car.riders:world.online[n].update(x=car.box.x,z=car.box.z,a=car.a,walk=False,running=False)
+        for car,vx,vz in self.thrown:
+            for n in [car.seat]+car.riders:
+                if not n:continue
+                self.park(world,n,True)
+                world.knock(world.online[n],vx*.6,vz*.6)
+        self.thrown.clear()
         for car in self.traffic:car.advance(self,scene,seconds,dt)
 
     def scars(self):

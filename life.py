@@ -164,17 +164,20 @@ class Life:
         if what=='porta':return dict(id=f'p{i}',title='Casa de '+self.w.data['lots'][i]['owner'],hint='Porta trancada',rows=crime.rows(name,what,i))
         if what=='shop':
             kind=KINDS[i]
-            sub=self.w.town.menu(name,i) or self.w.cases.menu(name,i)
+            sub=self.w.firms.menu(name,i) or self.w.town.menu(name,i) or self.w.cases.menu(name,i)
             if sub:return sub
             lv=self.level(u,kind)
             rows+=self.w.service.rows(name,i)
             busy=self.w.service.worker(i) or kind=='cinema' and self.w.cinema.halls[self.w.cinema_of(i)].op
             if p['work']<0:rows.append(['turno',WORK[kind],f'{busy} está aqui' if busy else TITLES[lv-1]+' • trabalho'])
+            firm=self.w.firms.rows(name,i)
+            if firm and firm[0][0]=='gerir':rows+=firm
             stay=self.w.hotel.rows(name,i)
-            rows+=stay+[[k,g[0],f'{self.price(k,g[1])} EC'] for k,g in GOODS[kind].items() if len(stay)<2]+self.w.town.links(kind)
+            rows+=stay+[[k,g[0],f'{self.price(k,g[1],i)} EC'] for k,g in GOODS[kind].items() if len(stay)<2]+self.w.town.links(kind)
             if kind=='fashion':rows.append(['provador','Provar e comprar roupas','Ver peças'])
+            if firm and firm[0][0]!='gerir':rows+=firm       # what is for sale keeps its number
             rows+=self.w.gigs.rows(name,i)+self.company(u,('shop',i))+crime.rows(name,what,i)
-            return dict(id=f's{i}',title=STORES[i][2],hint='Serviços',rows=rows[:9])
+            return dict(id=f's{i}',title=self.w.firms.name(i),hint='Serviços',rows=rows[:9])
         if what=='home':
             lot=self.w.data['lots'][i]
             have=lot.get('furn',[])
@@ -285,6 +288,10 @@ class Life:
         if kind=='shop':
             served=self.w.service.act(name,what,i)
             if served is not None:return served
+            firm=self.w.firms.act(name,what,i)
+            if firm is not None:
+                self.w.save()
+                return firm
         hotel=self.w.hotel.act(name,what,kind,i)
         if hotel is not None:
             self.w.save()
@@ -306,7 +313,9 @@ class Life:
         self.w.save()
         return result
 
-    def price(self,k,value):return value//2 if k=='consulta' and self.w.town.built('posto') else value
+    def price(self,k,value,j=-1):
+        """What an item costs in shop j, which may belong to a player."""
+        return value//2 if k=='consulta' and self.w.town.built('posto') else self.w.firms.price(j,value)
 
     def pay(self,u,price):
         if u['cash']<price:return False
@@ -322,7 +331,7 @@ class Life:
             return self.w.cinema.operate(name,j) if kind=='cinema' else self.w.service.start(name,j)
         if what not in GOODS[kind]:return ''
         label,price,changes,tag=GOODS[kind][what]
-        price=self.price(what,price)
+        price=self.price(what,price,j)
         car=None
         if what=='conserto':
             near=[c for c in self.w.mobility.fleet if c.damage and not c.fire and not c.wreck and not c.seat
@@ -332,8 +341,10 @@ class Life:
         worker=self.w.service.worker(j)
         if not paid:
             if worker and self.w.service.waiting(name,j):return 'Seu pedido já está na fila.'
+            if self.w.firms.short(j):return 'Acabou o estoque desta loja.'
             if not self.pay(u,price):return 'Saldo insuficiente.'
-            if worker and worker!=name and not car:return self.w.service.buy(name,j,what,label)
+            if worker and worker!=name and not car:return self.w.service.buy(name,j,what,label,price)
+            self.w.firms.sale(j,price)
         if what=='filme':
             self.w.cinema.climb(name,self.w.cinema_of(j))
             self.add(u,{FOME:10})

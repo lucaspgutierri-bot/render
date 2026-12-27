@@ -13,18 +13,19 @@ import math,time
 import guard
 from guard import mask
 from plan import CENTRES,STORES,EDGE
+from events import KINDS as EVENTS
 AIR=9                    # level of who is flying: above the houses and cinemas, below the hotel rooms
 TOP=70.0
 LOG=300
 MOST=1_000_000
 POWERS=dict(voar='Voar',poderes='Superpoderes',dinheiro='Criar dinheiro',armas='Armas exclusivas',mundo='Mudar o mundo',avisar='Avisar a todos',
-    mover='Teleportar',policia='Prender e soltar',moderar='Silenciar e expulsar',suspender='Suspender contas')
+    mover='Teleportar',policia='Prender e soltar',moderar='Silenciar e expulsar',eventos='Abrir eventos',suspender='Suspender contas')
 ARMS=['Arma comum','Pistola dourada','Raio congelante','Canhão de vento']
 ABOUT=['','Dano dobrado e munição sem fim','Paralisa por 5 segundos','Joga longe sem ferir']
 HOURS=[('hora_6','Amanhecer',6),('hora_12','Meio-dia',12),('hora_17','Fim de tarde',17.6),('hora_21','Noite',21)]
 SKIES=[('tempo_sol','Sol',(0.0,0.0,0.0)),('tempo_nublado','Nublado',(0.0,0.0,.9)),('tempo_chuva','Chuva',(1.0,1.0,1.0)),('tempo_auto','Automático',None)]
-TABS=[('eu','Poderes',('voar','poderes','armas')),('gente','Pessoas',('dinheiro','armas','mover','policia','moderar','suspender')),('mundo','Mundo',('mundo','avisar','dinheiro')),('equipe','Equipe',()),('registro','Registro',())]
-FIELD=dict(gente='Valor em EC',mundo='Aviso ou valor em EC',equipe='Apelido de quem vai moderar')
+TABS=[('eu','Poderes',('voar','poderes','armas')),('gente','Pessoas',('dinheiro','armas','mover','policia','moderar','suspender')),('mundo','Mundo',('mundo','avisar','dinheiro')),('eventos','Eventos',('eventos',)),('equipe','Equipe',()),('registro','Registro',())]
+FIELD=dict(gente='Valor em EC',mundo='Aviso ou valor em EC',eventos='Prêmio em EC (opcional)',equipe='Apelido de quem vai moderar')
 
 class Note(Exception):
     """An answer for whoever is at the panel only. It does not go to the log."""
@@ -120,6 +121,9 @@ class Admin:
             if q and may('policia'):rows+=[['soltar','Soltar e limpar a ficha','',False]] if u['jail']>0 or u['heat'] or u['fuga'] else [['prender','Prender','',False]]
             if who!=name:
                 if may('moderar'):rows+=[['calar','Tirar o silêncio' if u.get('mute',0)>time.time() else 'Silenciar por 1 dia','',False]]+([['expulsar','Tirar da cidade agora','Pode voltar',False]] if q else [])
+                if w.firms.mine(who):
+                    if may('moderar'):rows.append(['placa','Apagar o nome das lojas','Volta ao nome da cidade',False])
+                    if may('suspender'):rows.append(['lojas','Devolver as lojas à cidade','A pessoa recebe o valor',False])
                 if may('suspender'):rows.append(['suspender','Permitir que volte' if u.get('ban') else 'Suspender a conta','',bool(u.get('ban'))])
                 if self.owner(name) and self.mode=='online' and who not in guard.NAMES:rows+=[['codigo','Gerar código de nova senha','Para quem esqueceu',False],['cargo','Permissões de moderador',f"{len(u['staff'])} de {len(POWERS)}",bool(u['staff'])]]
             return who+(' • Online' if q else ' • Fora da cidade'),rows,FIELD['gente'] if may('dinheiro') else ''
@@ -138,6 +142,12 @@ class Admin:
                 rows+=[[f'pagar_{n}',f'Salário × {n}','Trabalhos',r['pay']==n] for n in (1,2,3)]
                 rows+=[['guarda','Polícia na rua',yes(r['police']),r['police']],['limpar','Limpar a cidade','',False]]
             return 'Mundo',rows,FIELD['mundo'] if may('avisar') or may('dinheiro') else ''
+        if tab=='eventos':
+            e=w.events.now
+            if e:rows=[['encerrar','Encerrar agora','Começa em %d s'%math.ceil(e['wait']) if e['wait']>0 else 'Acaba em %d s'%math.ceil(e['left']),False]]
+            else:rows=[['ev_'+k,v[0],f'Prêmio comum: {v[1]} EC',False] for k,v in EVENTS.items()]
+            rows.append(['auto','Eventos automáticos',yes(self.rules['auto'])+' • 10h e 17h',self.rules['auto']])
+            return ('Agora: '+EVENTS[e['kind']][0]) if e else 'Abrir um evento',rows,'' if e else FIELD['eventos']
         if tab=='equipe' and who:
             u=self.user(who)
             return 'O que '+who+' pode fazer',[['pode_'+k,label,'Sim' if k in u['staff'] else 'Não',k in u['staff']] for k,label in POWERS.items()]+[['demitir','Tirar da equipe','',False]],''
@@ -246,6 +256,13 @@ class Admin:
             u.update(heat=0.0,fuga=False,loot=0)
             tell('A administração limpou a sua ficha.')
             return f'soltou {who} e limpou a ficha'
+        if what=='placa':
+            for j in self.w.firms.mine(who):self.w.firms.of(j)['name']=STORES[j][2]
+            tell('A administração trocou o nome da sua loja.')
+            return f'apagou o nome das lojas de {who}'
+        if what=='lojas':
+            for j in self.w.firms.mine(who):self.w.firms.close(j,'A administração devolveu a sua loja à cidade. O valor foi pago.')
+            return f'devolveu as lojas de {who} à cidade'
         if what in ('calar','expulsar','suspender'):
             text=self.w.guard.punish(name,who,what)
             if text==guard.NOT_THIS:raise Note(text)
@@ -292,6 +309,20 @@ class Admin:
             return 'chamou a polícia de volta' if self.rules['police'] else 'tirou a polícia da rua'
         w.data['town']['clean']=100.0
         return 'limpou a cidade'
+
+    def on_eventos(self,name,what,who,value):
+        if what=='auto':
+            self.rules['auto']=not self.rules['auto']
+            return 'ligou os eventos automáticos' if self.rules['auto'] else 'desligou os eventos automáticos'
+        if what=='encerrar':
+            self.w.events.close('A administração encerrou o evento.')
+            return 'encerrou o evento'
+        prize=self.amount(value)
+        # Who cannot create money opens events with the usual prize at most.
+        usual=EVENTS[what[3:]][1]
+        if not self.may(name,'dinheiro'):prize=min(prize,usual)
+        self.w.events.open(what[3:],prize,name)
+        return f'abriu: {EVENTS[what[3:]][0]}, prêmio de {prize or usual} EC'
 
     def on_equipe(self,name,what,who,value):
         if not self.owner(name) or self.mode!='online':return ''

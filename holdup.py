@@ -264,7 +264,8 @@ class Holdup:
             p.update(gesture='wave',duration=.6)
             self.w.cases.add('assalto','loja',j,p['x'],p['z'],'',name,not p['mask'])
             self.w.crime.blame(u,('shop',j),30)
-            self.w.town.report('Assalto: '+STORES[j][2])
+            self.w.town.report('Assalto: '+self.w.firms.name(j))
+            self.w.firms.robbed(j)
             self.w.save()
             return f'Você levou {cash} EC. Saia antes que a polícia chegue!'
         return ''

@@ -46,12 +46,17 @@ class Phone:
             title='Porto Aurora'
             mail=self.mail(name)
             rows=[[a,l,str(mail) if a=='mensagens' and mail else ''] for a,l in zip(APPS,LABELS)]
+            n=self.w.firms.count(name)
+            if n>=0:rows.append(['empresa','Empresa',str(n) if n else ''])
             if self.w.guard.moderator(name) and (len(self.w.data['accounts'])>1 or self.w.guard.reports):
                 n=len(self.w.guard.open())
                 rows.append(['moderacao','Moderação',str(n) if n else ''])
         elif at in SAME:
             title,rows=self.w.town.page(name,SAME[at])
         elif at=='policia':title,rows,note=self.w.cases.page(name)
+        elif at=='empresa' or at[:2] in ('f_','g_','n_','v_'):
+            title,note,rows=self.w.firms.screen(name,at)
+            if at[0]=='n' and note and self.w.firms.of(int(at[2:])):to='placa'
         elif at=='contatos':
             from life import NAMES,bond
             title='Contatos'
@@ -137,7 +142,8 @@ class Phone:
             return ''
         if at is None:return ''
         if what=='voltar':
-            p['phone']={'m_':'mensagens','c_':'contatos','d_':'m_'+at[2:],'r_':'moderacao','a_':'pessoas'}.get(at[:2],{'aparelho':'perfil','pessoas':'moderacao'}.get(at,'home'))
+            if at[:2] in ('g_','n_','v_'):p['phone']='f_'+at[2:]
+            else:p['phone']={'f_':'empresa','m_':'mensagens','c_':'contatos','d_':'m_'+at[2:],'r_':'moderacao','a_':'pessoas'}.get(at[:2],{'aparelho':'perfil','pessoas':'moderacao'}.get(at,'home'))
             return ''
         if what not in [r[0] for r in self.screen(name)['rows']] or what.startswith('info_'):return ''
         if what=='mapa':
@@ -146,12 +152,13 @@ class Phone:
         if what=='denunciar' and at.startswith('m_'):
             p['phone']='d_'+at[2:]
             return ''
-        if at in ('home','contatos','mensagens','moderacao','pessoas') or what=='aparelho' or what.startswith('a_'):
+        if at in ('home','contatos','mensagens','moderacao','pessoas','empresa') or what[:2] in ('g_','n_','v_') and at[:2]=='f_' or what=='aparelho' or what.startswith('a_'):
             p.update(phone=what,code='')
             if what.startswith('m_') and what[2:] in u['chats']:u['chats'][what[2:]]['new']=0
             return ''
         text=''
-        if what=='ligar_190':text=self.w.cases.call(name)
+        if at[:2] in ('f_','g_','v_'):text=self.w.firms.manage(name,at,what)
+        elif what=='ligar_190':text=self.w.cases.call(name)
         elif what=='convidar':
             from life import NAMES
             k=int(at[2:])
@@ -187,6 +194,10 @@ class Phone:
     def say(self,name,to,text):
         """Sends a message from the open conversation. Offline players read it later."""
         p,u=self.w.online[name],self.user(name)
+        if (p['phone'] or '')[:2]=='n_' and to=='placa':
+            text=self.w.guard.muted(u) or self.w.firms.rename(name,int(p['phone'][2:]),tidy(text))
+            self.w.save()
+            return text
         text=guard.mask(tidy(text))[:LENGTH]
         if not text or p['phone']!='m_'+str(to) or to==name or to not in self.w.data['accounts']:return ''
         if to in u['blocked']:return 'Desbloqueie para conversar.'
