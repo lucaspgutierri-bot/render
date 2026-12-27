@@ -4,7 +4,7 @@ services:
     runtime: python
     plan: free
     region: virginia
-    buildCommand: python --version
+    buildCommand: pip install websockets==15.0.1
     startCommand: python server.py
     healthCheckPath: /health
     envVars:
