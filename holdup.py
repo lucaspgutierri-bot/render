@@ -5,7 +5,7 @@ when the aim goes away (aiming again stops the call), or draws a gun of their ow
 Players without a gun and without a search cannot be hurt by other players.
 """
 import math,random
-from plan import STORES,KINDS,LOTS,HOUSE
+from plan import STORES,KINDS,LOTS,HOUSE,BANK,BANK_GUARD
 
 GUN,AMMO,MASK=450,60,40        # prices
 ROUNDS=12
@@ -67,7 +67,7 @@ class Holdup:
         if p['armed']:
             p['armed']=False
             return 'Arma guardada.'
-        if not u['gun']:return 'Você não tem uma arma.'
+        if not u['gun'] and not p['cop']:return 'Você não tem uma arma.'
         if p['car']>=0 or p['level'] or p['carry'] or p['shift'] or p['task'] or u['jail']>0:return 'Agora não.'
         p.update(armed=True,hands=False,phone=None,tab='',talk=-1)
         return 'Arma na mão. Aponte com a câmera.'
@@ -95,10 +95,11 @@ class Holdup:
             dx,dz=x-here[0],z-here[1]
             ahead=dx*fx+dz*fz
             if not .3<ahead<REACH or abs(dx*fz-dz*fx)>.42+ahead*.035:return
-            other=room if kind=='caixa' else self.room(x,z)
+            other=room if kind in ('caixa','guarda') else self.room(x,z)
             if other!=room or room is None and not self.clear(here,(x,z)):return
             out.append((ahead,kind,i))
         if isinstance(room,int) and self.clerk(room).state!='caido':test('caixa',room,*self.spot(room))
+        if room==BANK and not self.w.heist.guarded() and self.w.heist.guard.state!='caido':test('guarda',0,STORES[BANK][0]+BANK_GUARD[0],STORES[BANK][1]+BANK_GUARD[1])
         for w in self.w.mobility.crowd:
             if w.state not in (1,2,5):test('npc',w.i,w.x,w.z)
         for o in self.w.mobility.officers:
@@ -111,7 +112,7 @@ class Holdup:
         p,u=self.w.online[name],self.user(name)
         if not p['armed'] or p['shot']>0 or p['down']>0 or p['scene']:return ''
         kind=u['kind']
-        if not kind:
+        if not kind and not p['cop']:
             if u['ammo']<1:return 'Sem munição. A oficina vende por baixo do pano.'
             u['ammo']-=1
         p.update(shot=.42,gesture='tiro',duration=.3)
@@ -125,11 +126,11 @@ class Holdup:
         hit=self.targets(name)
         if not hit:
             # A warning shot scares the clerk away from the phone.
-            if isinstance(room,int):
+            if isinstance(room,int) and not p['cop']:
                 c=self.clerk(room)
                 if c.state in ('telefone','arma'):c.go('maos')
                 c.who,c.loose=name,0
-            if seen:self.w.crime.raise_heat(name,1 if self.w.crime.stars(name)<2 else .3)
+            if seen and not p['cop']:self.w.crime.raise_heat(name,1 if self.w.crime.stars(name)<2 else .3)
             return ''
         _,kind,i=hit[0]
         return getattr(self,'hit_'+kind)(name,p,i) or ''
@@ -166,14 +167,28 @@ class Holdup:
         x,z=self.spot(j)
         self.blood(x,z)
         self.w.mobility.emit('scream',x,z,1,0,j)
+        self.w.medic.post('caixa',j)
         self.w.crime.raise_heat(name,3)
         self.w.cases.add('assalto','loja',j,x,z,'',name,not p['mask'])
         return 'O atendente caiu. A ambulância e a polícia estão a caminho!'
+
+    def hit_guarda(self,name,p,_):
+        g=self.w.heist.guard
+        g.go('caido')
+        g.say=''
+        x,z=self.w.heist.spot(BANK_GUARD)
+        self.blood(x,z)
+        self.w.mobility.emit('scream',x,z,1,0,3)
+        if not self.w.heist.stage:self.w.medic.post('vigia',BANK)
+        self.w.crime.raise_heat(name,2.5)
+        self.w.cases.add('assalto','loja',BANK,x,z,'',name,not p['mask'])
+        return 'O vigia caiu!'
 
     def hit_npc(self,name,p,i):
         w=self.w.mobility.crowd[i]
         w.strike(self.w.mobility,-math.sin(p['a'])*1.6,-math.cos(p['a'])*1.6)
         w.clock=11
+        self.w.medic.injured(w)
         self.blood(w.x,w.z)
         self.w.crime.raise_heat(name,2)
         if i<27:
@@ -191,11 +206,13 @@ class Holdup:
 
     def hit_jogador(self,name,p,other):
         q=self.w.online[other]
-        if not (q['armed'] or self.w.crime.stars(other)):
+        if not (q['armed'] or q['cop'] or self.w.crime.stars(other)):
             self.w.crime.raise_heat(name,1)
             return 'Só dá para ferir quem está armado ou é procurado.'
-        self.wound(other,68 if self.user(name)['kind']==1 else 34,name)
-        self.w.crime.raise_heat(name,1)
+        # An officer may shoot at a criminal, never at a colleague.
+        right=p['cop'] and not q['cop']
+        self.wound(other,68 if self.user(name)['kind']==1 else 34,'' if right else name)
+        if not right:self.w.crime.raise_heat(name,1.5 if q['cop'] else 1)
         return ''
 
     def wound(self,name,amount,by=''):
@@ -229,7 +246,7 @@ class Holdup:
     # ------------------------------------------------------------- the menu
     def at(self,p):
         """The shop being held up by this player, or -1."""
-        if not p['armed'] or p['level']:return -1
+        if not p['armed'] or p['level'] or p['cop']:return -1
         j=self.room(p['x'],p['z'])
         return j if isinstance(j,int) and KINDS[j]!='police' else -1
 
@@ -247,11 +264,17 @@ class Holdup:
         title={'calmo':'Aponte para o atendente','maos':'Ele se rendeu. Não tire a mira','sacola':f'Enchendo a sacola • {min(99,round(c.fill/FILL*100))}%',
                'telefone':'Ele está ligando para a polícia!','arma':'Ele puxou uma arma!','caido':'Atendente ferido'}[c.state]
         if c.empty>0 and not c.cash and c.state=='maos':title='O caixa está vazio'
-        return dict(id=f'r{j}{c.state}{bool(c.cash)}',title=title,hint='Assalto',rows=rows)
+        extra=''
+        if j==BANK:
+            title,more=self.w.heist.menu(name)
+            rows=more+rows
+            extra=self.w.heist.stage+str(len(more))
+        return dict(id=f'r{j}{c.state}{bool(c.cash)}{extra}',title=title,hint='Assalto',rows=rows)
 
     def act(self,name,what,j):
         p,u=self.w.online[name],self.user(name)
         c=self.clerk(j)
+        if what=='anunciar' and j==BANK:return self.w.heist.announce(name)
         if what=='sacola' and c.state in ('maos','telefone') and not c.cash and c.empty<=0:
             if not (p['aim'] and p['aim'][0]=='caixa'):return 'Aponte para ele primeiro.'
             c.go('sacola')
@@ -371,7 +394,7 @@ class Holdup:
         """The clerk of the shop where the player is, and the player's own gun."""
         p,u=self.w.online[name],self.user(name)
         j=self.room(p['x'],p['z']) if not p['level'] else None
-        me=dict(has=u['gun'],armed=p['armed'],ammo=-1 if u['kind'] else u['ammo'],kind=u['kind'],hp=round(p['hp']),mask=u['mask'],hands=p['hands'],aim=p['aim'][0] if p['aim'] else '')
+        me=dict(has=u['gun'] or bool(p['cop']),armed=p['armed'],ammo=-1 if u['kind'] or p['cop'] else u['ammo'],kind=u['kind'],hp=round(p['hp']),mask=u['mask'],hands=p['hands'],aim=p['aim'][0] if p['aim'] else '')
         if not isinstance(j,int):return dict(gun=me,clerk=None)
         c=self.clerks.get(j)
         return dict(gun=me,clerk=dict(state=c.state if c else 'calmo',back=self.back(j) and (not c or c.state=='calmo'),say=c.say if c else '',bag=bool(c and c.cash)))

@@ -284,7 +284,7 @@ class Firms:
     # ------------------------------------------------------ goods by the quay
     def fetch(self,name,j):
         p,f=self.w.online[name],self.of(j)
-        if p['gig'] or p['work']>=0:return 'Termine o outro trabalho antes.'
+        if p['gig'] or p['work']>=0 or p['cop']:return 'Termine o outro trabalho antes.'
         if self.user(name)['heat']>=1:return 'Despiste a polícia primeiro.'
         if f['stock']+LOT>STOCK:return 'O estoque está cheio.'
         x,z=STORES[j][:2]

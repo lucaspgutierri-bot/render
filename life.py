@@ -4,7 +4,7 @@ The server owns every rule. Clients receive a ready-made menu for the current
 place and send back the id of the chosen row.
 """
 import math,random,time
-from plan import LOTS,STORES,KINDS,ITEMS,FULL,HOUSE,SUITE,TOWER,PLANS,CAMS,COURT_AT,plan,spots
+from plan import LOTS,STORES,KINDS,ITEMS,FULL,HOUSE,SUITE,TOWER,PLANS,CAMS,COURT_AT,BANK,plan,spots
 from decor import REFORM
 import style
 
@@ -122,6 +122,7 @@ class Life:
         if p['cam']>=0:return 'cam',p['cam']
         if self.w.cinema.at(p):return 'sala',0
         if self.w.justice.at(p):return 'tribunal',0
+        if self.w.heist.at(p):return None
         if p['level']>=SUITE:return ('quarto',0) if self.w.floors.spot(p) else None
         if self.w.prison.inside(p):return ('prisao',0) if self.w.data['accounts'][p['name']]['jail']>0 else None
         if p['armed']:
@@ -175,7 +176,7 @@ class Life:
             firm=self.w.firms.rows(name,i)
             if firm and firm[0][0]=='gerir':rows+=firm
             stay=self.w.hotel.rows(name,i)
-            rows+=self.w.medic.rows(name,i)+stay+[[k,g[0],f'{self.price(k,g[1],i)} EC'] for k,g in GOODS[kind].items() if len(stay)<2]+self.w.town.links(kind)
+            rows+=self.w.heist.rows(name,i)+self.w.medic.rows(name,i)+stay+[[k,g[0],f'{self.price(k,g[1],i)} EC'] for k,g in GOODS[kind].items() if len(stay)<2]+self.w.town.links(kind)
             if kind=='fashion':rows.append(['provador','Provar e comprar roupas','Ver peças'])
             if firm and firm[0][0]!='gerir':rows+=firm       # what is for sale keeps its number
             if i==COURT_AT:rows.append(['forum','Entrar no Fórum',self.w.justice.t and 'Julgamento hoje' or 'Visita'])
@@ -291,6 +292,7 @@ class Life:
         if kind=='shop':
             served=self.w.service.act(name,what,i)
             if served is not None:return served
+            if what in ('vigiar','vigia_fim'):return self.w.heist.shop(name,what) if i==BANK else ''
             if what=='forum' and i==COURT_AT and not p['carry']:return self.w.justice.visit(name)
             if what[:5]=='cura_':return self.w.medic.treat(name,what,i)
             if what[:7]=='plantao' or what=='internacao':return self.w.medic.act(name,what,i) or ''
@@ -315,6 +317,7 @@ class Life:
         if crime is not None:
             self.w.save()
             return crime
+        if kind=='shop' and what=='largar' and p['cop']=='policia':return self.w.cops.stop(name)
         if kind=='shop' and what=='largar' and p['gig']:
             p['gig']=None
             return 'Trabalho encerrado sem pagamento.'

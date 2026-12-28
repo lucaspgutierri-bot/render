@@ -31,6 +31,7 @@ class Gigs:
     def rows(self,name,shop):
         """Menu rows of a shop."""
         p=self.w.online[name]
+        if p['cop']=='policia':return [['largar','Encerrar o plantão policial','']]
         if p['gig']:return [['largar','Largar o trabalho de '+GIGS[p['gig']['kind']][0].lower(),'']]
         u=self.w.data['accounts'][name]
         return [['rua_'+k,'Trabalho na rua: '+g[0],'Exige Técnico' if k=='fiscal' and not u['diploma'] else f'Nível {self.w.life.level(u,k)}'] for k,g in GIGS.items() if KINDS[shop] in g[1].split()]
@@ -50,7 +51,7 @@ class Gigs:
         if kind=='patrulha' and u['ficha']:return 'A polícia só contrata quem tem a ficha limpa.'
         if kind=='fiscal' and not u['diploma']:return 'Exige diploma Técnico. Estude na Faculdade, em uma livraria.'
         if p['work']>=0:return 'Termine o atendimento antes.'
-        if p['duty']:return 'Encerre o plantão antes.'
+        if p['duty'] or p['cop'] and (kind!='patrulha' or p['cop']!='policia'):return 'Encerre o plantão antes.'
         if u['heat']>=1:return 'Ninguém contrata alguém procurado pela polícia.'
         b=block(sx,sz)
         doors=[(x,z+6.4) for x,z,*_ in STORES]
@@ -86,6 +87,7 @@ class Gigs:
         way=sum(dist(a,b) for a,b in zip([(p['x'],p['z'])]+points,points))
         speed=4.2 if kind=='taxi' else 2.3
         p['gig']=dict(kind=kind,points=points,i=0,left=45+way/speed+18*len(points),pay=0,hits=0,aboard=False)
+        if kind=='patrulha' and not p['cop']:return self.w.cops.start(name)
         return f'{GIGS[kind][0]}: siga a marca no mapa.'
 
     def curb(self,x,z):
@@ -138,13 +140,6 @@ class Gigs:
         text+=self.w.life.wish(name,'rua','trabalho')
         self.w.save()
         return text
-
-    def arrestable(self,name):
-        """A police officer on duty may arrest a wanted player nearby."""
-        p=self.w.online[name]
-        if not p['gig'] or p['gig']['kind']!='patrulha' or p['car']>=0:return ''
-        return next((n for n,q in self.w.online.items() if n!=name and self.w.crime.stars(n) and q['level']==p['level']
-                     and dist((p['x'],p['z']),(q['x'],q['z']))<2.3),'')
 
     def advance(self,dt):
         for name,p in self.w.online.items():

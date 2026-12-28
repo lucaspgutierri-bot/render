@@ -87,7 +87,7 @@ class Town:
             title=f"Prefeitura • saneamento {round(100-self.t['dirt'])}%"
             for k,(label,cost,_,_) in WORKS.items():
                 rows.append([f'obra_{k}',label,'Pronta' if self.built(k) else f"{self.t['works'].get(k,0)}/{cost} EC"])
-            if not p['gig']:rows.append(['mutirao','Mutirão de limpeza','Voluntário'])
+            if not p['gig'] and not p['cop']:rows.append(['mutirao','Mutirão de limpeza','Voluntário'])
         elif tab=='faculdade':
             d=u['diploma']
             title='Faculdade • '+DIPLOMAS[d]

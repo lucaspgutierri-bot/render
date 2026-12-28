@@ -8,7 +8,7 @@ and what comes after the arrest in prison.py.
 """
 import math,random
 from collections import deque
-from plan import STORES,KINDS,POLICE,LOTS,STREETS_X,STREETS_Z
+from plan import STORES,KINDS,POLICE,LOTS,STREETS_X,STREETS_Z,VAULT
 from mobility import Box
 from holdup import GUN,AMMO,MASK,ROUNDS
 
@@ -173,6 +173,7 @@ class Crime:
             rows=[]
             if kind in STEAL:rows.append(['furto','Esconder um produto na roupa','Crime'])
             if kind=='garage':rows.append(['municao',f"{ROUNDS} balas, por baixo do pano",f'{AMMO} EC'] if u['gun'] else ['arma','Comprar uma arma, sem perguntas',f'{GUN} EC'])
+            if kind=='garage':rows+=self.w.heist.market(name)
             if kind=='fashion' and not u['mask']:rows.append(['mascara','Máscara para o rosto',f'{MASK} EC'])
             if u['gun']:rows.append(['sacar','Sacar a arma','Crime'])
             return rows
@@ -214,6 +215,7 @@ class Crime:
             if what=='municao':return f"Você tem {u['ammo']} balas."
             u['gun']=True
             return 'Você nunca esteve aqui. Use a arma com X.'
+        if what in ('furadeira','parceiro'):return self.w.heist.shop(name,what)
         if what=='sacar':return self.w.holdup.draw(name)
         if what=='campainha':
             self.tell(self.w.data['lots'][i]['owner'],f'{name} tocou a campainha.')
@@ -330,7 +332,8 @@ class Crime:
         self.w.justice.write(name,back,lost,ease<1,ran)
         self.w.town.report('Polícia prendeu '+name)
         if p['level']:p['level']=0
-        p.update(carry=False,down=0,hurt=0.0,shift=None,busy=0,back=None,talk=-1,gig=None,held=0,armed=False,mask=False,hands=False,cuffs=True,seat=-1,cam=-1,tab='',
+        self.w.heist.caught(name)
+        p.update(carry=False,down=0,hurt=0.0,cop='',shift=None,busy=0,back=None,talk=-1,gig=None,held=0,armed=False,mask=False,hands=False,cuffs=True,seat=-1,cam=-1,tab='',
             msg=f"Você está preso • multa {fine} EC"+(f', {back} EC devolvidos' if back else '')+(' e a arma foi apreendida' if lost else ''),seq=p['seq']+1)
         self.w.scenes.play(name,'algema',self.photo)
         self.w.save()
@@ -342,7 +345,10 @@ class Crime:
         return ''
 
     def visit(self,x,z):
-        """A patrol goes to the place of a report."""
+        """Somebody of the police goes to the place of a report: players on duty come first."""
+        if not self.w.cops.report(x,z):self.patrol_to(x,z)
+
+    def patrol_to(self,x,z):
         if len(self.w.mobility.patrols)>=4:return
         self.dispatch('',dict(x=x,z=z))
         for c in self.w.mobility.patrols[-1:]:
@@ -400,7 +406,7 @@ class Crime:
     def sees(self,o,p):
         """Walls hide the suspect. A house with the front door closed hides them completely."""
         d=dist((o.x,o.z),(p['x'],p['z']))
-        if p['level'] or d>16 or self.aloft(p):return False
+        if p['level'] or d>16 or self.aloft(p) or self.w.heist.siege(p):return False
         i=self.w.life.home(p)
         if i>=0 and not self.w.data['lots'][i]['open'][0]&1:return False
         return d<7 or not self.w.sheltered(p)
@@ -429,6 +435,7 @@ class Crime:
                 continue
             seen=any(o.name==name and o.down<=0 and self.sees(o,p) for o in sim.officers)
             seen=seen or any(c.name==name and c.stage=='go' and dist((c.box.x,c.box.z),(p['x'],p['z']))<26 and not self.w.sheltered(p) for c in sim.patrols)
+            seen=seen or self.w.cops.sees(name)
             p['alert']=max(0,p.get('alert',0)-dt)
             p['calm']=0 if seen or p['alert'] else p.get('calm',0)+dt
             if seen or p['alert'] and not self.w.sheltered(p):p['trace']=p['x'],p['z']
@@ -441,7 +448,7 @@ class Crime:
                     u['heat']=0.0
                     self.tell(name,'Você despistou a polícia.')
                 elif int(u['heat'])<before:self.tell(name,'A busca diminuiu.')
-            if not any(c.name==name and c.stage!='leave' for c in sim.patrols) and len(sim.patrols)<4:self.dispatch(name,p)
+            if not any(c.name==name and c.stage!='leave' for c in sim.patrols) and len(sim.patrols)<4 and not self.w.cops.covers(name):self.dispatch(name,p)
         self.fields={}
         for c in list(sim.patrols):self.patrol(c,dt)
         for o in list(sim.officers):self.officer(o,dt)
@@ -534,7 +541,7 @@ class Crime:
                 if self.random.random()<max(.2,.75-.04*d):self.w.holdup.wound(o.name,24)
             return
         o.warn=0
-        if p and d<44 and not p['level'] and (p['car']<0 or abs(sim.fleet[p['car']].speed)<6 or d<12) and o.lost<4:
+        if p and d<44 and p['level'] in (0,VAULT) and (p['car']<0 or abs(sim.fleet[p['car']].speed)<6 or d<12) and o.lost<4:
             # Without a view they search the last known place.
             x,z=p['trace']
             if o.name not in self.fields:self.fields[o.name]=self.fresh(o.name,x,z)

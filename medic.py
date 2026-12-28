@@ -1,16 +1,23 @@
 """Emergencies: paramedics on duty, the ambulance, and the doctor who examines at the clinic.
 
 A call is a person on the ground: a player who fell (who = name) or a resident who felt ill (i = index).
-Paramedics are players. With nobody on duty, the city takes care of everybody as before (holdup.hospital).
+Paramedics are players. With nobody on duty, or everybody busy, the city sends its own ambulance (Van): two
+residents get out, look after the patient and take them to the hospital. A player on duty takes the
+call while that ambulance is still driving. Posts are the clerk of a shop or the guard of the bank.
 """
 import math,random
-from plan import STORES,KINDS,EDGE,SUITE,STORIES,FLOOR_AT,WARD,WARD_ITEMS
-from mobility import SPECS,AMBULANCE
+from plan import STORES,KINDS,EDGE,SUITE,STORIES,FLOOR_AT,WARD,WARD_ITEMS,BANK_GUARD,STREETS_X,STREETS_Z
+from mobility import SPECS,AMBULANCE,Box
+from crime import Patrol,Officer,drive_path,road
 
 WAIT=60.0        # seconds a fallen player waits while there is a paramedic on duty
 ALONE=95.0       # seconds a resident waits
 RIDE=150.0       # seconds to reach the hospital with somebody aboard
 NEAR=2.1
+LONE=45.0        # the longest a fallen player waits for the ambulance of the city
+BUSY=20.0        # seconds a call waits for a player before that ambulance goes too
+VANS=2
+CARE=4.0
 CLINICS=[j for j,k in enumerate(KINDS) if k=='clinic']
 # illness: what the patient tells, right treatment
 ILLS={
@@ -28,6 +35,20 @@ PATIENTS=[('Dona Célia',['Que bom receber visita!','A sopa daqui não tem sal n
 STAY=420.0       # seconds a resident stays in bed
 
 def dist(a,b):return math.hypot(a[0]-b[0],a[1]-b[1])
+
+class Van(Patrol):
+    """Ambulance of the city. Stages: go, stop (the crew is out), back, leave."""
+    def __init__(self,x,z,call):
+        super().__init__(x,z,'')
+        self.call=call
+        self.age=self.t=self.care=self.gone=0.0
+        self.crew=[]
+        self.field=self.home=None
+        self.box=Box(x,z,0,SPECS[AMBULANCE][0],SPECS[AMBULANCE][1])
+    def move(self,sim,dt):
+        super().move(sim,dt)
+        # The road simulation makes boxes of the size of a car.
+        self.box=Box(self.box.x,self.box.z,self.a,SPECS[AMBULANCE][0],SPECS[AMBULANCE][1])
 
 class Medic:
     def __init__(self,world):
@@ -50,6 +71,7 @@ class Medic:
         if c['who']:
             q=self.w.online.get(c['who'])
             return (q['x'],q['z']) if q else (c['x'],c['z'])
+        if c['post']:return c['x'],c['z']
         w=self.w.mobility.crowd[c['i']]
         return w.x,w.z
     def door(self,j):
@@ -65,7 +87,7 @@ class Medic:
         n=sum(1 for r in self.w.floors.beds if first<=r<first+STORIES*4)
         up=[['internacao','Subir à internação',f"{n} paciente{'s' if n!=1 else ''}"]]
         if p['duty']:return up+[['plantao_fim','Encerrar o plantão',f"{u['rescues']} resgates"]]
-        if p['gig'] or p['work']>=0:return up
+        if p['gig'] or p['work']>=0 or p['cop']:return up
         return up+[['plantao','Plantão de resgate','Socorrista' if u['diploma'] else 'Exige Técnico']]
 
     def act(self,name,what,j):
@@ -79,7 +101,7 @@ class Medic:
             return 'Plantão encerrado. Obrigado pelo cuidado!'
         if what=='plantao' and KINDS[j]=='clinic':
             if not u['diploma']:return 'Exige diploma Técnico. Estude na Faculdade, em uma livraria.'
-            if p['gig'] or p['work']>=0:return 'Termine o outro trabalho antes.'
+            if p['gig'] or p['work']>=0 or p['cop']:return 'Termine o outro trabalho antes.'
             if u['heat']>=1:return 'O hospital não aceita alguém procurado pela polícia.'
             p['duty']=True
             self.pause=min(self.pause,5.0)
@@ -97,7 +119,7 @@ class Medic:
     # ------------------------------------------------------------ the calls
     def add(self,x,z,who='',i=-1,left=WAIT):
         self.count+=1
-        c=dict(id=self.count,who=who,i=i,x=x,z=z,left=left,by='',aboard=False,hard=False,to=-1)
+        c=dict(id=self.count,who=who,i=i,x=x,z=z,left=left,by='',aboard=False,hard=False,to=-1,post=None,van=None,age=0.0)
         self.calls.append(c)
         return c
 
@@ -105,10 +127,37 @@ class Medic:
         """A player was knocked out. Returns True when a paramedic may come."""
         p=self.w.online[name]
         self.leave(name)
-        if not self.team() or p['x']>EDGE or p['level']:return False
-        p.update(hurt=WAIT,down=WAIT+1.5,msg='Você caiu. Um socorrista foi avisado. Aperte E para ir direto ao hospital.')
-        self.add(p['x'],p['z'],name)
+        if p['x']>EDGE or p['level']:return False
+        team=self.team()
+        # Whoever is wanted is picked up by the police instead.
+        if not team and self.user(name)['heat']>=1:return False
+        wait=WAIT if team else LONE
+        p.update(hurt=wait,down=wait+1.5,msg=('Você caiu. Um socorrista foi avisado.' if team else 'Você caiu. A ambulância está a caminho.')+' Aperte E para ir direto ao hospital.')
+        self.add(p['x'],p['z'],name,left=wait)
         return True
+
+    def injured(self,w):
+        """A resident was shot in the street."""
+        if any(c['i']==w.i for c in self.calls):return
+        w.clock=LONE+5
+        self.add(w.x,w.z,'',w.i,LONE)
+
+    def post(self,kind,j):
+        """The clerk of a shop ('caixa') or the guard of the bank ('vigia') is on the ground."""
+        if any(c['post']==(kind,j) for c in self.calls):return
+        # The counter closes the way in some shops: the crew helps from the front of it.
+        x,z=(STORES[j][0]-.9,STORES[j][1]-.8) if kind=='caixa' else self.w.heist.spot(BANK_GUARD)
+        self.add(x,z,'',-1,LONE)['post']=(kind,j)
+
+    def healed(self,c):
+        """The patient of a call is well again."""
+        if c in self.calls:self.calls.remove(c)
+        if c['post']:
+            k=self.w.holdup.clerk(c['post'][1]) if c['post'][0]=='caixa' else self.w.heist.guard
+            if k.state=='caido':
+                k.go('calmo')
+                k.called=False
+        elif c['i']>=0:self.w.mobility.crowd[c['i']].clock=.2
 
     def give_up(self,name):
         """The patient prefers the hospital now."""
@@ -133,7 +182,7 @@ class Medic:
 
     def name(self,c):
         from life import NAMES
-        return c['who'] or NAMES[c['i']]
+        return {'caixa':'o atendente','vigia':'o vigia'}[c['post'][0]] if c['post'] else c['who'] or NAMES[c['i']]
 
     # ------------------------------------------------------------ the rescue
     def here(self,p,name):
@@ -153,6 +202,9 @@ class Medic:
                 self.tell(c['who'],f'{n} salvou você! Descanse um pouco.')
                 self.calls.remove(c)
                 return self.paid(n,60)
+            if c['post']:
+                self.healed(c)
+                return self.paid(n,45)
             w=self.w.mobility.crowd[c['i']]
             if c['hard'] and self.parked(self.w.online[n]):
                 w.state=0
@@ -327,19 +379,25 @@ class Medic:
         team=self.team()
         for c in list(self.calls):
             c['left']-=dt
-            if not team and c['who'] in self.w.online:self.w.online[c['who']]['hurt']=min(self.w.online[c['who']]['hurt'],3.0)
+            c['age']+=dt
             if c['by'] and c['by'] not in team:
                 if c['aboard']:
                     self.drop(c)
                     continue
                 c['by']=''
+                c['age']=BUSY
             if c['who']:
                 q=self.w.online.get(c['who'])
                 if not q or q['hurt']<=0:          # went to the hospital, was arrested or left
                     self.calls.remove(c)
                     if c['by']:self.tell(c['by'],'O paciente já foi para o hospital.')
                     continue
-            elif not c['aboard'] and self.w.mobility.crowd[c['i']].state not in (1,2) or c['left']<=0 or not team:
+            elif c['post']:
+                if c['left']<=0 or (self.w.holdup.clerk(c['post'][1]) if c['post'][0]=='caixa' else self.w.heist.guard).state!='caido':
+                    self.healed(c)
+                    if c['by']:self.tell(c['by'],'Demorou: outra ambulância atendeu esse chamado.')
+                    continue
+            elif not c['aboard'] and self.w.mobility.crowd[c['i']].state not in (1,2) or c['left']<=0:
                 w=self.w.mobility.crowd[c['i']]
                 if c['aboard']:self.drop(c)
                 else:
@@ -357,15 +415,95 @@ class Medic:
         free=[n for n in team if not self.call(n) and self.w.online[n]['hurt']<=0]
         for c in sorted((c for c in self.calls if not c['by']),key=lambda c:not c['who']):
             if not free:break
+            if c['van']:
+                # The player takes the place of an ambulance that has not arrived yet.
+                if c['van'].stage!='go' or not any(dist(self.place(c),(self.w.online[n]['x'],self.w.online[n]['z']))<70 for n in free):continue
+                c['van'].stage,c['van']='back',None
             n=min(free,key=lambda n:dist(self.place(c),(self.w.online[n]['x'],self.w.online[n]['z'])))
             free.remove(n)
             c['by']=n
             self.tell(n,f'Chamado: {self.name(c)} precisa de ajuda. Siga a marca.')
             if c['who']:self.tell(c['who'],f'{n} está a caminho. Aperte E para ir direto ao hospital.')
+        for c in self.calls:
+            if not c['by'] and not c['van'] and not c['aboard'] and (not team or c['age']>BUSY):self.send(c)
+        for v in list(self.w.mobility.vans):self.rescue(v,dt)
         self.pause-=dt if free else 0
         if free and self.pause<=0:
             self.pause=12.0
             self.faint(self.random.choice(free))
+
+    # ----------------------------------------------- the ambulance of the city
+    def send(self,c):
+        sim=self.w.mobility
+        if len(sim.vans)>=VANS:return
+        at=self.place(c)
+        spots=[road(*self.door(j))[:2] for j in CLINICS]+[(x,z) for x in STREETS_X for z in STREETS_Z]
+        for x,z in sorted((q for q in spots if dist(q,at)>42),key=lambda q:dist(q,at))[:6]:
+            if sim.touching(Box(x,z,0,SPECS[AMBULANCE][0],SPECS[AMBULANCE][1])):continue
+            c['van']=Van(x,z,c)
+            sim.vans.append(c['van'])
+            return
+
+    def rescue(self,v,dt):
+        sim,c=self.w.mobility,v.call
+        here=(v.box.x,v.box.z)
+        v.age+=dt
+        v.plan-=dt
+        if v.stage in ('go','stop') and c not in self.calls:v.stage,v.t='back',0.0
+        if v.stage=='go':
+            at=self.place(c)
+            if v.plan<=0:
+                v.plan=1.0
+                v.path=drive_path(here,at)
+            v.move(sim,dt)
+            end=v.path[-1] if v.path else here
+            if v.speed<4 and (dist(here,end)<4 or dist(here,at)<9):
+                v.stage,v.speed,v.t='stop',0,0.0
+                side=(math.cos(v.a),-math.sin(v.a))
+                for s in (1,-1):v.crew.append(Officer(here[0]+side[0]*1.7*s,here[1]+side[1]*1.7*s,v,''))
+                sim.helpers+=v.crew
+            return
+        if v.stage=='stop':
+            v.t+=dt
+            at=self.place(c)
+            if v.field is None or dist(v.field[0],at)>1:v.field=(at,self.w.crime.field(*at,62))
+            close=False
+            for k,o in enumerate(v.crew):
+                d=dist((o.x,o.z),at)
+                o.say=''
+                if d>(1.15,1.5)[k]:self.w.crime.chase(o,*at,v.field[1],dt)
+                else:
+                    o.moving=False
+                    o.a=math.atan2(o.x-at[0],o.z-at[1])
+                close=close or d<1.7
+            if close:
+                v.care+=dt
+                v.crew[0].say='Fica calmo, estou aqui.' if v.care<2.6 else ''
+            if v.care>=CARE or v.t>20:
+                v.stage,v.t='back',0.0
+                if c['who']:
+                    q=self.w.online[c['who']]
+                    q.update(hurt=min(q['hurt'],.2),down=max(q['down'],1.0))
+                else:self.healed(c)
+            return
+        if v.stage=='back':
+            v.t+=dt
+            v.speed=0
+            if v.home is None:v.home=self.w.crime.field(*here,62)
+            for o in list(v.crew):
+                o.say=''
+                self.w.crime.chase(o,*here,v.home,dt)
+                if dist((o.x,o.z),here)<2.8 or v.t>14:
+                    v.crew.remove(o)
+                    sim.helpers.remove(o)
+            if v.crew:return
+            v.stage='leave'
+            v.path=drive_path(here,max(((x,z) for x in STREETS_X for z in STREETS_Z),key=lambda q:dist(q,here)))
+        v.gone+=dt
+        v.move(sim,dt)
+        if v.gone>25 or not any(dist(here,(q['x'],q['z']))<70 for q in self.w.online.values()):sim.vans.remove(v)
+
+    def wire(self):return [[v.wire() for v in self.w.mobility.vans],[o.wire() for o in self.w.mobility.helpers]]
 
     def task(self,name):
         """The mark of the rescue, in the place of a street job."""

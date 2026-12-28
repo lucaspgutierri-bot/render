@@ -97,8 +97,8 @@ REACH=5.0        # no vehicle reaches farther than this from its centre
 CAR=(HALF_W,HALF_L,2.65,4.85,22,-6,.575,12.2,4,'carro')
 SPECS=[CAR,(.42,1.05,1.45,7.4,27,-2,.62,13.0,2,'moto'),(1.25,4.7,5.6,2.9,16,-4,.7,8.5,9,'ônibus'),
     (1.15,3.0,3.6,3.7,17,-3.5,.55,2.6,4,'barco'),(1.3,4.4,0,6.5,26,-7,0,6.5,4,'helicóptero'),
-    (1.04,2.8,3.5,5.4,25,-5,.56,11.4,4,'ambulância')]
-MOTO,BUS,BOAT,HELI,AMBULANCE=1,2,3,4,5
+    (1.04,2.8,3.5,5.4,25,-5,.56,11.4,4,'ambulância'),CAR[:4]+(29,)+CAR[5:9]+('viatura',)]
+MOTO,BUS,BOAT,HELI,AMBULANCE,SQUAD=1,2,3,4,5,6
 SKY=60.0         # highest a helicopter goes
 HIGH=2.5         # above this nothing on the street touches it
 DECKS=[Box(QUAY[0],(QUAY[1]+QUAY[2])/2,0,QUAY[3],(QUAY[2]-QUAY[1])/2),Box(PAD[0],PAD[1],0,PAD[2],PAD[2])]
@@ -667,7 +667,7 @@ class Scene:
         for c in sim.traffic:
             stuck=bool(c.wreck or c.fire or c.stun>0 or c.out)
             self.obstacles.append((c.box.x,c.box.z,c.box.rx,c.box.rz,stuck))
-        for c in sim.patrols:self.obstacles.append((c.box.x,c.box.z,c.box.rx,c.box.rz,False))
+        for c in sim.patrols+sim.vans:self.obstacles.append((c.box.x,c.box.z,c.box.rx,c.box.rz,False))
         for c in sim.low():
             self.obstacles.append((c.box.x,c.box.z,c.box.rx,c.box.rz,True))
             vx,vz=c.velocity()
@@ -695,7 +695,7 @@ class Scene:
     def refresh(self,sim):
         self.people=[(w.x,w.z) for w in sim.crowd if w.state not in (1,5)]
         self.people+=[(p['x'],p['z']) for p in self.world.online.values() if p['car']<0 and p['down']<=0 and not p['level']]
-        self.people+=[(o.x,o.z) for o in sim.officers if o.down<=0]+[(d.x,d.z) for d in sim.out if d.state!=1]
+        self.people+=[(o.x,o.z) for o in sim.officers+sim.helpers if o.down<=0]+[(d.x,d.z) for d in sim.out if d.state!=1]
 
 class Mobility:
     def __init__(self):
@@ -709,6 +709,8 @@ class Mobility:
         self.routine=None
         self.patrols=[]     # police cars and officers belong to tools/crime.py
         self.officers=[]
+        self.vans=[]        # ambulances of the city and their paramedics, from tools/medic.py
+        self.helpers=[]
         self.out=[]         # drivers who left their cars, from tools/drivers.py
         self.on_crash=None  # called with the car of the traffic, the player and the force
         self.on_strike=None  # called with the driver after somebody is run over
@@ -736,7 +738,7 @@ class Mobility:
     # Most cars are far away. A plain distance check skips them before the exact test:
     # REACH is the largest half extent a car can have in any direction.
     def blocked(self,x,z):
-        for group in (self.fleet,self.traffic,self.patrols):
+        for group in (self.fleet,self.traffic,self.patrols,self.vans):
             for c in group:
                 b=c.box
                 if -REACH<x-b.x<REACH and -REACH<z-b.z<REACH and b.touches(x,z) and c.__dict__.get('y',0)<HIGH:return True
@@ -744,7 +746,7 @@ class Mobility:
 
     def touching(self,b,ignore=None):
         bx,bz=b.x,b.z
-        for group in (self.fleet,self.traffic,self.patrols):
+        for group in (self.fleet,self.traffic,self.patrols,self.vans):
             for c in group:
                 o=c.box
                 if -2*REACH<bx-o.x<2*REACH and -2*REACH<bz-o.z<2*REACH and c is not ignore and b.overlaps(o) and (group is not self.fleet or c.y<HIGH):return c
@@ -858,7 +860,7 @@ class Mobility:
             car.seat=''
             car.speed=car.steer=0
             car.brake=True
-            message='Afaste-se!' if car.fire else 'Carro estacionado.' if car.kind==0 else f"Você saiu {'da' if car.kind==AMBULANCE else 'do'} {car.spec[9]}." if car.kind!=MOTO else 'Moto estacionada.'
+            message='Afaste-se!' if car.fire else 'Carro estacionado.' if car.kind==0 else f"Você saiu {'da' if car.kind in (AMBULANCE,SQUAD) else 'do'} {car.spec[9]}." if car.kind!=MOTO else 'Moto estacionada.'
         else:
             if name in car.riders:car.riders.remove(name)
             message='Você desceu.'
@@ -886,10 +888,11 @@ class Mobility:
         if driver:car.seat=name
         else:car.riders.append(name)
         p.update(car=i,walk=False,running=False,x=car.box.x,z=car.box.z,a=car.a,move=(0,0,True),last=0,armed=False)
+        if driver and car.kind==SQUAD and p['cop']!='policia':world.crime.raise_heat(name,2)
         if not driver:
             world.crime.tell(car.seat,f'{name} entrou de passageiro.')
             return f'Você vai de passageiro com {car.seat}.'
-        return ('Boa viagem!','Segure firme!','Siga as marcas e pare nos pontos.','Boa navegação! E lança a linha.','Espaço sobe, C desce.','Dirija com cuidado: tem gente esperando.')[car.kind]
+        return ('Boa viagem!','Segure firme!','Siga as marcas e pare nos pontos.','Boa navegação! E lança a linha.','Espaço sobe, C desce.','Dirija com cuidado: tem gente esperando.','Viatura em patrulha.' if p['cop']=='policia' else 'Você roubou uma viatura!')[car.kind]
 
     def advance(self,world,dt,now):
         self.age+=dt
