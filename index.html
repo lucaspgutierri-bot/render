@@ -286,7 +286,7 @@ const pairKey = (v, f, t) => `${v}\u0000${f}\u0000${t ? JSON.stringify(t) : ''}`
 }
 // Resolves when the programs of the menu are done. Returns a function that prepares the others.
 async function warmShaders(progress) {
-	const nothing = () => {};
+	const nothing = () => { window.ECO_PRONTO = 1; };
 	try {
 		const reply = await fetch('shaders.json');
 		if (!reply.ok) return nothing;
@@ -331,20 +331,26 @@ async function warmShaders(progress) {
 			// One at a time and with rests: each one keeps up to three cores busy, and the
 			// city (solo/cidade.js) needs one. A program the game needs before its turn is
 			// simply compiled by linkProgram.
+			let night = pack.programs.filter((row) => row.n && !row.s).length;
+			const lamps = () => { if (night-- === 0) window.ECO_PRONTO = performance.now(); };
+			lamps();
 			for (const row of pack.programs) {
-				if (row.s || used.has(keyOf(row))) continue;
+				if (row.s) continue;
+				if (used.has(keyOf(row))) { if (row.n) lamps(); continue; }
 				const began = performance.now();
 				const p = build(row);
 				do await pause(30); while (working(p));
-				await pause(Math.min(1500, performance.now() - began));
+				if (row.n) lamps();		// city.gd lights the street lamps when all of these are ready
+				await pause(Math.min(row.n ? 300 : 1500, performance.now() - began));
 			}
+			window.ECO_TUDO = performance.now();
 		};
 	} catch (err) {
 		console.warn('Shader warm-up skipped:', err);
 		return nothing;
 	}
 }
-const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":48431736,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":48701076,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
 const GODOT_THREADS_ENABLED = false;
 
 (function () {
