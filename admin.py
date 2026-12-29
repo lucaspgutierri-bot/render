@@ -140,7 +140,7 @@ class Admin:
                 rows+=[[k,label,'Hora',False] for k,label,_ in HOURS]
                 rows+=[[k,label,'Tempo',r['sky']==('' if k=='tempo_auto' else k)] for k,label,_ in SKIES]
                 rows+=[[f'pagar_{n}',f'Salário × {n}','Trabalhos',r['pay']==n] for n in (1,2,3)]
-                rows+=[['guarda','Polícia na rua',yes(r['police']),r['police']],['limpar','Limpar a cidade','',False]]
+                rows+=[['guarda','Polícia na rua',yes(r['police']),r['police']],['trava','Carros trancados',yes(r['trava'])+' • abrir exige gazua',r['trava']],['limpar','Limpar a cidade','',False]]
             return 'Mundo',rows,FIELD['mundo'] if may('avisar') or may('dinheiro') else ''
         if tab=='eventos':
             e=w.events.now
@@ -198,7 +198,7 @@ class Admin:
             if text:self.write(name,text)
 
     def amount(self,text):
-        digits=''.join(c for c in text if c.isdigit())[:9]
+        digits=''.join(c for c in text if c in '0123456789')[:9]
         return min(MOST,int(digits)) if digits else 0
 
     def give(self,name,i):
@@ -257,10 +257,11 @@ class Admin:
             tell('A administração limpou a sua ficha.')
             return f'soltou {who} e limpou a ficha'
         if what=='placa':
-            for j in self.w.firms.mine(who):self.w.firms.of(j)['name']=STORES[j][2]
+            for j in self.w.firms.mine(who):self.w.firms.of(j)['name']=self.w.firms.title(j)
             tell('A administração trocou o nome da sua loja.')
             return f'apagou o nome das lojas de {who}'
         if what=='lojas':
+            self.w.plots.leave(who)
             for j in self.w.firms.mine(who):self.w.firms.close(j,'A administração devolveu a sua loja à cidade. O valor foi pago.')
             return f'devolveu as lojas de {who} à cidade'
         if what in ('calar','expulsar','suspender'):
@@ -307,6 +308,9 @@ class Admin:
             if not self.rules['police']:
                 for u in w.data['accounts'].values():u['heat']=0.0
             return 'chamou a polícia de volta' if self.rules['police'] else 'tirou a polícia da rua'
+        if what=='trava':
+            self.rules['trava']=not self.rules['trava']
+            return 'trancou os carros da cidade' if self.rules['trava'] else 'destrancou os carros da cidade'
         w.data['town']['clean']=100.0
         return 'limpou a cidade'
 
@@ -399,8 +403,8 @@ class Admin:
         up=p['up']
         if time.monotonic()-p['last']>.45:dx=dz=up=0
         speed=(26 if run else 11)*dt/max(1,math.hypot(dx,dz))
-        p['x']=min(EDGE-2,max(-94,p['x']+dx*speed))
-        p['z']=min(72,max(-96,p['z']+dz*speed))
+        p['x']=min(EDGE-2,max(-154,p['x']+dx*speed))
+        p['z']=min(72,max(-146,p['z']+dz*speed))
         p['y']=min(TOP,p['y']+up*(14 if run else 7)*dt)
         p.update(walk=False,running=False,gesture='voar' if dx*dx+dz*dz>.01 else 'pairar',duration=.2)
         self.user(name).update(x=p['x'],z=p['z'])

@@ -2,7 +2,7 @@
 from bisect import bisect_left,bisect_right
 from operator import itemgetter
 from math import sin, cos, pi, tan, hypot, sqrt, ceil, atan2
-from plan import STREETS_X, STREETS_Z, STORES, LIGHTS, TREES, CENTRES, BENCHES, OBJECTS, LOTS, RIDES, QUAY, PAD, BAY, COAST, RISE,BEACH,KIOSKS
+from plan import STREETS_X, STREETS_Z, LANES_X, LANES_Z, NORTH, ROADS_Z, ROADS_X, BLOCKS, STORES, LIGHTS, TREES, CENTRES, BENCHES, OBJECTS, LOTS, RIDES, QUAY, PAD, BAY, COAST, RISE,BEACH,KIOSKS
 
 def clamp(x,low,high):
     return min(high,max(low,x))
@@ -47,32 +47,38 @@ STATIC.extend(Box(x-2,z+2.94,0,.65,.09) for x,z in LOTS)
 POLES=[(x,z,.19) for x,z in LIGHTS]+[(x,z,.32) for x,z in TREES]
 # Only what stands by the kerb or in the squares: cars do not fit in the alleys.
 POLES.extend((o[1],o[2],o[4]) for o in OBJECTS if o[0] in ('hidrante','jardineira','caixa_fibra','mesa','carrinho'))
-POLES.extend((x,z-14,2.68) for x,z in CENTRES)
-POLES.extend((x+4.6*d,z+4.6*d,.19) for x in STREETS_X for z in STREETS_Z for d in (-1,1))
-for x,z in CENTRES:
+POLES.extend((x,z-14,2.68) for x,z in BLOCKS)
+POLES.extend((x+4.6*d,z+4.6*d,.19) for x in ROADS_X for z in ROADS_Z for d in (-1,1))
+for x,z in BLOCKS:
     for d in (-1,1):
         STATIC.append(Box(x+d*17.62,z-14,0,4.4,.8))
 for i in range(85):
-    if i>43:POLES.append((-92 if i%2 else 102,-90+(i-44)*4,.24))
-    else:POLES.append((-93+i%22*9,70 if i%2==0 else -94,.24))
+    if i>43:POLES.append((-152 if i%2 else 102,-90+(i-44)*4,.24))
+    else:POLES.append((-93+i%22*9,70 if i%2==0 else -144,.24))
+POLES.extend((x,z,.24) for x in (-152,102) for z in range(-142,-92,8))
+POLES.extend((x,z,.24) for x in range(-147,-97,9) for z in (70,-144))
 
+BUILT=[]          # commercial plots with something on them (plots.py)
 def solid(b,lots):
-    if b.x-b.rx < -94 or b.x+b.rx >104 or b.z-b.rz < -96 or b.z+b.rz>72:return True
+    if b.x-b.rx < -154 or b.x+b.rx >104 or b.z-b.rz < -146 or b.z+b.rz>72:return True
     if any(b.overlaps(v) for v in STATIC):return True
     if any(b.touches(x,z,r) for x,z,r in POLES):return True
     for (x,z),l in zip(LOTS,lots):
         if l['step'] and b.overlaps(Box(x,z-2.1,0,4.46,4.56)):return True
+    for x,z in BUILT:
+        if abs(b.x-x)<12 and abs(b.z-z)<14 and b.overlaps(Box(x,z-2.1,0,4.46,4.56)):return True
     return False
 
 def walking_paths():
     paths=[]
-    for i in range(40):
-        cx,cz=CENTRES[i%9]
+    # 40 residents of the first quarters and 14 passers-by of the north and the west.
+    for i in range(54):
+        cx,cz=CENTRES[i%9] if i<40 else NORTH[i%7]
         x,z=cx-23.6,cz-29.3
         points=[(x,z),(x+47.2,z),(x+47.2,z+38.6),(x,z+38.6)]
         if i<9:
             points=[(cx+dx,cz-14+dz) for dx,dz in ((-19,4),(19,4),(22,3),(22,-4),(-22,-4),(-22,3))]
-        elif i>=27:
+        elif 27<=i<40:
             x,z=STREETS_X[i%4]+5.66,STREETS_Z[(i//4)%4]
             points=[(x,z-7.45),(x,z+7.45)]
         elif i<18:points=points[3:]+[points[2]]
@@ -86,13 +92,14 @@ PATHS=walking_paths()
 def pedestrian(i,t):
     edges,length=PATHS[i]
     d=(t*(1.1+.09*(i%5))+(20.6 if i==9 else 23 if i==0 else i*16.87))%length
-    if i>=27:d=length*.5*((t//24)%2+clamp((t%24-10.5)/10.9,0,1))
+    if 27<=i<40:d=length*.5*((t//24)%2+clamp((t%24-10.5)/10.9,0,1))
     for (x,z),(xx,zz),size in edges:
         if d<=size:return x+(xx-x)*d/size,z+(zz-z)*d/size
         d-=size
     return edges[0][0]
 
 HALF_W,HALF_L=.948,2.24
+FAR=60.0         # beyond this the traffic moves in longer steps; the page fills in between
 REACH=5.0        # no vehicle reaches farther than this from its centre
 # half width, half length, wheelbase, acceleration, top speed, reverse, steering, brakes, seats, name
 CAR=(HALF_W,HALF_L,2.65,4.85,22,-6,.575,12.2,4,'carro')
@@ -187,9 +194,11 @@ class LaneCar(Body):
         self.axis=axis
         self.d=d
         self.gap=60 if axis==0 else 50
+        self.halt=None       # line where it already decided to stop
+        self.late=0.0        # seconds since its last step
         self.a=((-pi/2 if axis==0 else pi)+(pi if d<0 else 0))
-        self.fixed=(STREETS_Z[lane]+d*1.92) if axis==0 else (STREETS_X[lane]-d*1.92)
-        self.start=(STREETS_X if axis==0 else STREETS_Z)[0 if d>0 else -1]
+        self.fixed=(LANES_Z[lane]+d*1.92) if axis==0 else (LANES_X[lane]-d*1.92)
+        self.start=(LANES_X if axis==0 else LANES_Z)[0 if d>0 else -1]
         self.u=slot*self.gap-9.95
         self.temper=((lane*7+slot*3+axis*5+d)%5)/4
         self.off=0.0     # metres to the right of the lane centre
@@ -280,11 +289,16 @@ class LaneCar(Body):
         delta=stop-self.u
         limit=(8.1 if self.axis==0 else 7.3)*(1+.22*self.anger)*(1-.2*sim.wet)
         # Do not stop a car that is already committed to clearing the crossing.
-        red=phase>=7.75 and delta>-.16 and (delta>self.speed*self.speed/11-.16 or self.speed<.15)
-        if red:limit=min(limit,sqrt(9.4*max(0,delta)))
+        red=phase>=7.75 and delta>-.16 and (delta>self.speed*self.speed/11-.16 or self.speed<.15 or self.halt==stop)
+        # Whoever started to brake in long steps does not change its mind.
+        self.halt=stop if red and dt>.06 else self.halt if red else None
+        # In a longer step, brake for where the car will be, or it would run the light.
+        if red:limit=min(limit,sqrt(9.4*max(0,delta-(self.speed*dt if dt>.06 else 0))))
         near=[]
-        for x,z,rx,rz,player in scene.along(self.axis,self.fixed):
-            if abs(x-self.box.x)>34 or abs(z-self.box.z)>34:continue
+        rows,at=scene.along(self.axis,self.fixed)
+        here=self.box.z if self.axis else self.box.x
+        back,front=(4.6,34) if self.d>0 else (34,4.6)
+        for x,z,rx,rz,player in rows[bisect_left(at,here-back):bisect_right(at,here+front)]:
             f,l=self.relative(x,z)
             if -4.6<f<34 and abs(l)<6.6:
                 if x==self.box.x and z==self.box.z:continue
@@ -325,9 +339,10 @@ class LaneCar(Body):
         if limit<7.3 and red and delta>=0 and step>=delta:
             u=stop
             self.speed=0
-        if u>3*self.gap+13:
+        if u>4*self.gap+13:
             u=-13
             off=yaw=0.0
+            self.speed=min(self.speed,4.6)       # it still has to be able to stop at the first line
             if self.damage>20:self.heal()
         b=self.at(u,off,yaw)
         if sim.contact(b,scene.people,ignore=self):
@@ -440,7 +455,7 @@ class DriveCar(Body):
         k=max(0,1-3.4*dt)
         self.push=[self.push[0]*k,self.push[1]*k]
 
-    def street(self):return min(min(abs(self.box.x-x) for x in STREETS_X),min(abs(self.box.z-z) for z in STREETS_Z))<4.2
+    def street(self):return min(min(abs(self.box.x-x) for x in ROADS_X),min(abs(self.box.z-z) for z in ROADS_Z))<4.2
     def drive(self,sim,p,scene,dt,expired):
         if self.kind==HELI:return self.fly(sim,p,scene,dt,expired)
         lots=scene.lots
@@ -536,7 +551,7 @@ class DriveCar(Body):
             self.hurt(sim,force*(.8 if other else 1),x,z)
             sim.emit('crash',x,z,min(1,force/16))
             if force>5:sim.panic(x,z,9)
-            if (self.kind==MOTO and force>7 or self.kind==BIKE and force>5) and not p['god']:
+            if (self.kind==MOTO and force>7 or self.kind==BIKE and force>5) and not p['god'] and not p['small']:
                 self.speed=0
                 sim.thrown.append((self,vx,vz))
             p['seq']+=1
@@ -618,7 +633,7 @@ class Walker:
             self.follow(sim,dt,pace)
             return
         t=self.time+dt*pace
-        if self.i>=27:
+        if 27<=self.i<40:
             # Resynchronize with the walk signal after any obstruction.
             t=min(t,seconds)
             if int(t/24)==int(seconds/24) and t%24<=10.5:t=min(seconds,t+dt*3)
@@ -695,7 +710,7 @@ class Scene:
         self.lanes={}
 
     def along(self,axis,fixed):
-        """Obstacles within 6.6 m of a lane, shared by every car in it."""
+        """Obstacles within 6.6 m of a lane, shared by every car in it, in the order of the street."""
         found=self.lanes.get((axis,fixed))
         if found is None:
             if self.sorted is None:
@@ -704,7 +719,8 @@ class Scene:
                     rows=sorted(self.obstacles,key=itemgetter(k))
                     self.sorted.append((rows,[o[k] for o in rows]))
             rows,at=self.sorted[axis]
-            found=self.lanes[axis,fixed]=rows[bisect_left(at,fixed-6.6):bisect_right(at,fixed+6.6)]
+            rows=sorted(rows[bisect_left(at,fixed-6.6):bisect_right(at,fixed+6.6)],key=itemgetter(axis))
+            found=self.lanes[axis,fixed]=rows,[o[axis] for o in rows]
         return found
 
     def refresh(self,sim):
@@ -719,9 +735,9 @@ class Mobility:
         self.fleet=[DriveCar(cx+offset,cz+10.54,pi/2) for cx,cz in CENTRES for offset in (-8.6,8.0)]
         self.fleet+=[DriveCar(x,z,a,k) for k,x,z,a in RIDES]
         self.thrown=[]      # motorbikes whose riders fall at the end of the step
-        self.traffic=[LaneCar(axis,lane,d,slot) for axis in (0,1) for lane in range(4)
-                      for d in (-1,1) for slot in range(4)]
-        self.crowd=[Walker(i) for i in range(40)]
+        self.traffic=[LaneCar(axis,lane,d,slot) for axis in (0,1) for lane in range(5)
+                      for d in (-1,1) for slot in range(5)]
+        self.crowd=[Walker(i) for i in range(len(PATHS))]
         self.routine=None
         self.patrols=[]     # police cars and officers belong to tools/crime.py
         self.officers=[]
@@ -734,6 +750,7 @@ class Mobility:
         self.serial=0
         self.recent={}
         self.age=0.0
+        self.beat=0
 
     def set_time(self,seconds):
         for w in self.crowd:w.time=seconds
@@ -900,6 +917,8 @@ class Mobility:
         car=self.fleet[i]
         if car.kind!=BOAT and any(world.blocked(p['x']+(car.box.x-p['x'])*j/10,p['z']+(car.box.z-p['z'])*j/10) for j in range(1,10)):
             return 'Aproxime-se pelo lado da porta.'
+        if p['small'] and not car.seat and car.kind!=BIKE:return 'Você ainda não alcança os pedais. Vá de bicicleta ou de passageiro.'
+        if hasattr(world,'market') and world.market.locked(name,car):return world.market.pick(name,car)
         driver=not car.seat
         if driver:car.seat=name
         else:car.riders.append(name)
@@ -930,7 +949,15 @@ class Mobility:
                 self.park(world,n,True)
                 world.knock(world.online[n],vx*.6,vz*.6)
         self.thrown.clear()
-        for car in self.traffic:car.advance(self,scene,seconds,dt)
+        # A car nobody is near moves the same way in fewer, longer steps.
+        eyes=[(p['x'],p['z']) for p in world.online.values()]
+        self.beat=(self.beat+1)%3
+        for i,car in enumerate(self.traffic):
+            x,z=car.box.x,car.box.z
+            car.late+=dt
+            if (i+self.beat)%3 and car.late<.14 and not any(-FAR<x-a<FAR and -FAR<z-b<FAR for a,b in eyes):continue
+            car.advance(self,scene,seconds,car.late)
+            car.late=0.0
 
     def scars(self):
         return {str(i):[round(c.damage),c.flags(),c.dents,round(c.anger,1)] for i,c in enumerate(self.traffic) if c.damage or c.anger>.25}

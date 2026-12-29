@@ -32,7 +32,33 @@ GOODS={
     'police':dict(),
     'office':dict(curso=('Curso rápido',45,{DIVERSAO:-5},'curso')),
 }
-WORK={'cafe':'Preparar pedidos','market':'Repor prateleiras','clinic':'Organizar atendimentos','gym':'Orientar treinos',
+# Kinds that only the players build (plots.py).
+GOODS|={
+    'pizza':dict(fatia=('Fatia de pizza',16,{FOME:35,DIVERSAO:6},'comer'),pizza=('Pizza inteira',42,{FOME:85,DIVERSAO:15,SOCIAL:5},'comer'),refri=('Refrigerante',9,{SEDE:28,DIVERSAO:5},'beber')),
+    'sorvete':dict(casquinha=('Casquinha',10,{DIVERSAO:18,FOME:8},'comer'),sundae=('Taça de sorvete',22,{DIVERSAO:32,FOME:18},'comer'),milk=('Milk-shake',18,{SEDE:25,DIVERSAO:20,FOME:12},'beber')),
+    'barbearia':dict(corte=('Corte de cabelo',24,{HIGIENE:35,SOCIAL:10,DIVERSAO:8},'cuidar'),barba=('Barba e toalha quente',18,{HIGIENE:25,SOCIAL:8},'cuidar'))}
+# Shops of the city whose name promises something else than its kind (index of STORES).
+_bread=dict(pao=('Pão quentinho',6,{FOME:18},'comer'))
+_sweet=dict(torta=('Fatia de torta',20,{FOME:24,DIVERSAO:14},'comer'),brigadeiro=('Brigadeiro',6,{DIVERSAO:12,FOME:5},'comer'),cupcake=('Cupcake',12,{DIVERSAO:16,FOME:10},'comer'))
+_plate=dict(massa=('Massa da casa',34,{FOME:70,DIVERSAO:6},'comer'),peixe=('Peixe grelhado',42,{FOME:80,DIVERSAO:10},'comer'))
+_fry=dict(pastel=('Pastel',10,{FOME:25,DIVERSAO:6},'comer'),caldo=('Caldo de cana',9,{SEDE:32,DIVERSAO:5},'beber'))
+_c=GOODS['cafe']
+OWN={i:_bread|{k:_c[k] for k in ('cafezinho','suco','bolo')} for i in (0,51)}
+OWN|={i:_sweet|{k:_c[k] for k in ('cafezinho','suco')} for i in (38,50,59)}
+OWN|={i:_plate|{k:_c[k] for k in ('almoco','suco')} for i in (6,16,36,41)}
+OWN|={40:_fry|{'suco':_c['suco']},32:_fry|{'almoco':_c['almoco'],'suco':_c['suco']},22:dict(GOODS['sorvete']),
+      5:dict(remedio=('Remédio e orientação',35,{SONO:10,SEDE:10},'cuidar'),vitamina=('Vitamina',12,{SONO:12,FOME:6},'cuidar'),sabonete=('Sabonete e xampu',10,{HIGIENE:40},'cuidar'),agua=GOODS['market']['agua']),
+      24:dict(exame=('Exame de vista',18,{SOCIAL:8,DIVERSAO:6},'cuidar'),lentes=('Limpeza das lentes',8,{HIGIENE:10},'cuidar')),
+      18:dict(passeio=('Passeio com o barqueiro',30,{DIVERSAO:48,SOCIAL:12},'lazer'),agua=GOODS['market']['agua'],lanche=GOODS['market']['lanche']),
+      12:dict(reforco=('Aula de reforço',18,{DIVERSAO:8,SOCIAL:14},'lazer'),livro=GOODS['books']['livro']),
+      30:dict(caderno=('Caderno de desenho',12,{DIVERSAO:26},'lazer'),livro=GOODS['books']['livro']),
+      33:dict(bola=('Jogo com bola',15,{DIVERSAO:34,HIGIENE:-10,SEDE:-8},'lazer'),treino=GOODS['gym']['treino'])}
+# Services done with the body, where the player stands: text, seconds, gesture.
+SLOW=dict(treino=('Treinando',8,'peso'),bola=('Jogando',6,'dancar'),livro=('Lendo',7,'phone'),caderno=('Desenhando',6,'mexer'),visita=('Olhando os quadros',6,'foto'),
+          flores=('Montando o arranjo',6,'mexer'),reforco=('Na aula',7,'mexer'),exame=('Fazendo o exame',5,'foto'))
+TIRED='Você está sem forças. Coma, beba ou durma antes.'
+PROJECTS,TALKS=3,3              # projects at the computer, and talks that count with each resident, per day
+WORK={'pizza':'Assar pizzas','sorvete':'Montar sorvetes','barbearia':'Atender na cadeira','cafe':'Preparar pedidos','market':'Repor prateleiras','clinic':'Organizar atendimentos','gym':'Orientar treinos',
       'books':'Catalogar livros','cinema':'Projetar o filme','gallery':'Montar exposição','lobby':'Receber hóspedes',
       'garden':'Podar mudas','garage':'Ajustar motores','build':'Separar materiais','office':'Processar documentos','fashion':'Atender clientes','police':'Registrar ocorrências'}
 TITLES=['Aprendiz','Auxiliar','Profissional','Especialista','Gerente']
@@ -50,6 +76,7 @@ assert set(FURNITURE)==set(ITEMS)
 ROOMS_IN={'sala':'a sala','cozinha':'a cozinha','corredor':'o corredor','quarto':'o quarto','banheiro':'o banheiro','quarto2':'o quarto 2'}
 # What each piece offers: label, detail
 from estate import POWER
+from growing import MAY
 USES={'cama':('Dormir','Recupera o sono'),'cama2':('Dormir','Recupera o sono'),'cozinha':('Cozinhar',''),'chuveiro':('Tomar banho','Higiene'),
       'tv':('Ver televisão','Diversão'),'estante':('Ler um livro','Diversão'),'sofa':('Descansar no sofá','Fôlego e sono'),
       'escrivaninha':('Trabalhar no computador','Renda em casa'),'lavadora':('Lavar as roupas','Higiene'),'guarda_roupa':('Trocar de roupa','')}
@@ -57,7 +84,8 @@ FLOOR_PRICE,RENT,FLOORS=900,70,4
 BACK,TRUCK=30,15       # refund of a load and seconds until the truck comes
 NAMES=['Caio','Rosa','Davi','Lia','Tomás','Nina','Raul','Clara','Hugo','Iara','Bento','Alice','Otávio','Marta','Joel','Vera',
        'Igor','Luna','Paulo','Dora','Saulo','Elisa','Breno','Joana','Mauro','Tainá','Enzo','Flora','Nilo','Aurora','Rui','Gilda',
-       'Ciro','Helena','Téo','Sílvia','Ivo','Mel','Zeca','Olga']
+       'Ciro','Helena','Téo','Sílvia','Ivo','Mel','Zeca','Olga',
+       'Lauro','Pilar','Dirceu','Naira','Vitor','Celeste','Jonas','Bruna','Ramiro','Yara','Fábio','Dalva','Nestor','Sônia']
 MOODS=['brincalhão','tranquilo','vaidoso','prático']
 TALK={'piada':'Contar uma piada','conversa':'Conversar sobre o dia','elogio':'Fazer um elogio','presente':'Dar um presente • 20 EC'}
 LIKES=['piada','conversa','elogio','presente']
@@ -92,6 +120,7 @@ class Life:
         n=self.w.data['accounts'][name]['needs']
         return self.w.data['accounts'][name]['sick'] or min(n[FOME],n[SEDE],n[SONO])<8
 
+    def empty(self,u):return min(u['needs'][FOME],u['needs'][SEDE],u['needs'][SONO])<12
     def mood(self,u):return sum(u['needs'])/6
     def level(self,u,kind):return min(5,1+u['jobs'].get(kind,0)//60)
     def night(self):
@@ -136,6 +165,8 @@ class Life:
             # A conversation indoors comes before the counter or the house.
             c=self.w.mobility.crowd[p['talk']]
             if c.room and c.state==0 and c.hold>0 and math.hypot(c.x-p['x'],c.z-p['z'])<3.8:return 'npc',p['talk']
+        own=self.w.plots.place(p)
+        if own:return own
         k=self.w.beach.kiosk(p)
         if k>=0:return 'quiosque',k
         for j,(x,z,_,_) in enumerate(STORES):
@@ -158,6 +189,10 @@ class Life:
         return None
 
     def menu(self,name):
+        m=self.options(name)
+        return self.w.growing.menu(m) if self.w.online[name]['small'] else m
+
+    def options(self,name):
         p,u=self.w.online[name],self.w.data['accounts'][name]
         at=self.place(p)
         if not at or p['shift']:return None
@@ -171,6 +206,7 @@ class Life:
         if what=='assalto':return self.w.holdup.menu(name,i)
         if what=='cam':return dict(id=f'c{i}',title=f'Câmera {i+1} • {CAMS[i][5]}',hint='Câmeras',rows=[['cam_mais','Próxima câmera',''],['cam_menos','Câmera anterior',''],['cam_sair','Sair das câmeras','']])
         if what=='quarto':return self.w.floors.menu(name)
+        if what in ('loja','obra'):return self.w.plots.menu(name,what,i)
         if what=='porta':return dict(id=f'p{i}',title='Casa de '+self.w.data['lots'][i]['owner'],hint='Porta trancada',rows=crime.rows(name,what,i))
         if what=='shop':
             kind=KINDS[i]
@@ -183,7 +219,7 @@ class Life:
             firm=self.w.firms.rows(name,i)
             if firm and firm[0][0]=='gerir':rows+=firm
             stay=self.w.hotel.rows(name,i)
-            rows+=self.w.heist.rows(name,i)+self.w.medic.rows(name,i)+stay+[[k,g[0],f'{self.price(k,g[1],i)} EC'] for k,g in GOODS[kind].items() if len(stay)<2 and (kind!='build' or not self.no_need(name,p,k))]+self.w.town.links(kind)
+            rows+=self.w.heist.rows(name,i)+self.w.medic.rows(name,i)+stay+[[k,g[0],f'{self.price(k,g[1],i)} EC'] for k,g in self.w.firms.goods(i).items() if len(stay)<2 and (kind!='build' or not self.no_need(name,p,k))]+self.w.town.links(kind)
             rows+=self.w.pets.rows(i)
             if kind=='build' and p['carry']:rows.insert(0,['devolver','Devolver o material',f'+{BACK} EC'])
             if kind=='fashion':rows.append(['provador','Provar e comprar roupas','Ver peças'])
@@ -277,6 +313,7 @@ class Life:
                 p['shift']=None
                 return 'Atividade interrompida.'
             return ''
+        if p['small'] and what not in MAY:return ''
         place=self.place(p)
         if not place:return ''
         kind,i=place
@@ -305,6 +342,10 @@ class Life:
             self.w.mobility.crowd[i].hold=0
             p['talk']=-1
             return ''
+        if kind in ('loja','obra'):
+            text=self.w.plots.act(name,what,kind,i)
+            self.w.save()
+            return text
         if kind=='shop':
             served=self.w.service.act(name,what,i)
             if served is not None:return served
@@ -370,19 +411,26 @@ class Life:
         n=self.missing(lot)
         return '' if n>=(3 if what=='obra' else 1) else 'O terreno já tem o material que falta.'
 
-    def shop(self,name,p,u,j,what,paid=False):
+    def shop(self,name,p,u,j,what,paid=False,ready=False):
         """paid: the order was charged before and somebody served it now."""
-        kind=KINDS[j]
+        kind=self.w.firms.kind(j)
         if what=='turno':
             if p['carry']:return 'Devolva os materiais antes de trabalhar.'
             if min(u['needs'][FOME],u['needs'][SEDE],u['needs'][SONO])<12:return 'Você está sem forças. Coma, beba ou durma antes.'
             return self.w.cinema.operate(name,j) if kind=='cinema' else self.w.service.start(name,j)
         if what=='devolver' and kind=='build' and p['carry']:
+            f=self.w.firms.of(j)
+            if f:
+                # The shop of a player gives the money back itself and keeps the goods.
+                if f['till']<BACK:return 'O caixa da loja não tem como devolver agora.'
+                f['till']-=BACK
+                f['stock']+=1
             u.update(carry=False,cash=u['cash']+BACK)
             p['carry']=False
             return f'Material devolvido • +{BACK} EC.'
-        if what not in GOODS[kind]:return ''
-        label,price,changes,tag=GOODS[kind][what]
+        goods=self.w.firms.goods(j)
+        if what not in goods:return ''
+        label,price,changes,tag=goods[what]
         price=self.price(what,price,j)
         car=None
         if kind=='build':
@@ -407,6 +455,9 @@ class Life:
             self.w.cinema.climb(name,self.w.cinema_of(j))
             self.add(u,{FOME:10})
             return f'{label} • -{price} EC. Escolha um lugar.'+self.wish(name,tag)
+        if what in SLOW and not ready:
+            text,seconds,gesture=SLOW[what]
+            return self.w.scenes.work(name,what,text,seconds,lambda n:self.shop(n,p,u,j,what,True,True),gesture=gesture)
         self.add(u,changes)
         extra=''
         if what=='material':
@@ -420,7 +471,7 @@ class Life:
         if what=='compras':
             u['food']+=3
             extra=f" Você tem {u['food']}."
-        if what=='consulta' and u['sick']:
+        if what in ('consulta','remedio') and u['sick']:
             u['sick']=False
             extra=' Você está curado.'
         if what=='treino':
@@ -500,8 +551,10 @@ class Life:
             return 'Banho tomado!'+self.wish(name,'banho')
         if k=='escrivaninha':
             if min(u['needs'][FOME],u['needs'][SEDE],u['needs'][SONO])<12:return 'Você está sem forças. Coma, beba ou durma antes.'
-            self.start(p,'freela',i,5,self.level(u,'programador'))
-            return 'Escreva o código sem erros!'
+            day=int(self.w.data['seconds']//3600)
+            if u.get('freela',[-1,0])[0]!=day:u['freela']=[day,0]
+            if u['freela'][1]>=PROJECTS:return 'Os projetos de hoje acabaram. Amanhã chegam outros.'
+            return self.w.scenes.work(name,'codigo','Escrevendo o código',25,self.project,gesture='mexer')
         if k=='lavadora':
             if p['spoke']>0:return 'A máquina ainda está batendo.'
             p['spoke']=8
@@ -555,7 +608,12 @@ class Life:
         key=str(i)
         old=u['friends'].get(key,0)
         # Repeating the same subject with the same person gets boring.
-        if p.get('subject')==(i,what):
+        day=int(self.w.data['seconds']//3600)
+        if u.get('papo',[-1])[0]!=day:u['papo']=[day,{}]
+        n=u['papo'][1].get(key,0)
+        if n>=TALKS and what!='presente':
+            gain,line=0,'Adorei conversar hoje! Amanhã a gente continua.'
+        elif p.get('subject')==(i,what):
             gain,line=-3,'Você acabou de falar disso...'
         else:
             loved=LIKES[i%4]==what
@@ -563,6 +621,8 @@ class Life:
             line=self.random.choice(SAID[what][0 if loved else 1])
             if what=='presente':gain+=5
             self.add(u,{SOCIAL:12,DIVERSAO:4})
+            u['papo'][1][key]=n+1
+            if n>=TALKS:gain=2                 # presents alone do not buy a friendship
         p['subject']=(i,what)
         v=u['friends'][key]=max(0,min(100,old+gain))
         p.update(said=line,said_for=4)
@@ -608,6 +668,18 @@ class Life:
         points=2 if gap<s['width']*.18 else 1 if gap<s['width']*.5+.01 else 0
         return self.score(name,points)
 
+    def project(self,name):
+        """A project written at the computer at home."""
+        u=self.w.data['accounts'][name]
+        old=self.level(u,'programador')
+        pay=round((45+12*old)*(.85+.3*self.mood(u)/100)*self.w.town.bonus(u))
+        u['cash']+=pay
+        u['freela'][1]+=1
+        u['jobs']['programador']=u['jobs'].get('programador',0)+16
+        self.add(u,{FOME:-5,SEDE:-5,SONO:-8,DIVERSAO:-8,SOCIAL:-4})
+        left=PROJECTS-u['freela'][1]
+        return f"Projeto entregue: +{pay} EC."+(f" Promoção: {TITLES[self.level(u,'programador')-1]}!" if self.level(u,'programador')>old else '')+(f' Restam {left} hoje.' if left else ' Era o último de hoje.')+self.wish(name,'trabalho')
+
     def score(self,name,points):
         p,u=self.w.online[name],self.w.data['accounts'][name]
         s=p['shift']
@@ -620,14 +692,7 @@ class Life:
         p['shift']=None
         if s['kind']=='aula':text=self.w.town.finish(name,s['score'])
         elif s['kind']=='poste':
-            text=self.w.gigs.done(name,18+7*s['score'])
-        elif s['kind']=='freela':
-            old=self.level(u,'programador')
-            pay=round((18+9*old+5*s['score'])*(.85+.3*self.mood(u)/100)*self.w.town.bonus(u))
-            u['cash']+=pay
-            u['jobs']['programador']=u['jobs'].get('programador',0)+8+2*s['score']
-            self.add(u,{FOME:-5,SEDE:-5,SONO:-8,DIVERSAO:-8,SOCIAL:-4})
-            text=f"Projeto entregue: +{pay} EC."+(f" Promoção: {TITLES[self.level(u,'programador')-1]}!" if self.level(u,'programador')>old else '')+self.wish(name,'trabalho')
+            text=self.w.gigs.done(name,14+5*s['score'])
         else:
             self.add(u,{FOME:30+s['score']*12,DIVERSAO:3*s['score']})
             text=['Queimou um pouco, mas dá para comer.','Ficou saboroso!','Receita de chef!'][min(2,s['score']//2)]

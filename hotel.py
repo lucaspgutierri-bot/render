@@ -170,6 +170,9 @@ class Hotel:
         j=u['hotel']['at']
         u['hotel']=None
         sx,sz=STORES[j][:2]
+        if p['small']:                  # nobody carries a child out: it just goes down to the street
+            p.update(level=0,x=sx,z=sz+OUTSIDE,phone=None,tab='',busy=0,back=None,shift=None)
+            return
         p.update(level=0,x=sx,z=sz+INSIDE,a=math.pi,evict=True,move=(0,0,False),busy=0,back=None,shift=None,talk=-1,
             phone=None,tab='',gesture='',duration=0,walk=False,running=False)
         self.scenes[name]=dict(at=j,t=0.0)

@@ -17,7 +17,7 @@ PAY=dict(juri=30,advogado=60,promotor=60)
 PRIZE=50                # for the side that wins
 FRESH=7200              # how old a case may be for the detective
 SEAT=100                # p['seat'] of somebody in a chair of the court is SEAT plus the place
-ACTS={'assalto':'assalto','furto':'furto','arrombamento':'arrombamento','agressao':'agressão','carteira':'roubo de carteira'}
+ACTS={'assalto':'assalto','furto':'furto','arrombamento':'arrombamento','agressao':'agressão','carteira':'roubo de carteira','carro':'roubo de carro'}
 # id: what is said, when it is true, weight
 CLAIMS={
     'camera':('Uma câmera filmou o rosto',lambda f:f['seen'],2),
@@ -296,6 +296,7 @@ class Justice:
         self.finish()
         self.rest=30.0
         u=self.w.data['accounts'].get(t['who'])
+        if u:u['julgado']=False
         if u and u['jail']>0 and t['who'] not in self.w.online:
             x,z=self.w.prison.world(*self.w.prison.cell(6))
             u.update(x=x,z=z)

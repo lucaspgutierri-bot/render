@@ -1,6 +1,6 @@
 """City events with prizes: race, treasure hunt, concert and money rain.
 
-One at a time. They are opened in the administration panel, or by themselves twice a day
+One at a time. They are opened in the administration panel, or by themselves four times a day
 (rules['auto']). now is None or dict(kind, wait, left, prize, by, ...): wait counts down to the
 start and left to the end. Nobody signs up: being at the place is enough.
 """
@@ -8,7 +8,7 @@ import math,random
 from plan import CENTRES,STAGE,RACE,GRID,STREETS_X,STREETS_Z
 from mobility import CAR,SPECS,MOTO
 KINDS=dict(corrida=('Corrida',600,60,240),tesouro=('Caça ao tesouro',900,20,300),show=('Show na praça',500,30,150),chuva=('Chuva de dinheiro',800,20,60))
-HOURS=(10,17)
+HOURS=(9,13,17,21)
 SQUARE=(CENTRES[0][0],CENTRES[0][1]-14)     # fountain of the main square
 PLACES=('1º','2º','3º')
 def dist(a,b):return math.hypot(a[0]-b[0],a[1]-b[1])

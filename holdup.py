@@ -145,7 +145,7 @@ class Holdup:
         vx,vz=-math.sin(p['a'])*push,-math.cos(p['a'])*push
         if what=='jogador':
             q=self.w.online[i]
-            if q['god'] or q['scene'] or q['evict'] or q['task']:return ''
+            if q['god'] or q['small'] or q['scene'] or q['evict'] or q['task']:return ''
             if kind==2:
                 q['ice']=5.0
                 self.w.crime.tell(i,'Você foi congelado por 5 segundos!')
@@ -217,7 +217,7 @@ class Holdup:
 
     def wound(self,name,amount,by=''):
         p=self.w.online[name]
-        if p['hp']<=0 or p['scene'] or p['god']:return
+        if p['hp']<=0 or p['scene'] or p['god'] or p['small']:return
         p.update(hp=max(0,p['hp']-amount),safe=9.0)
         self.blood(p['x'],p['z'],amount/40)
         self.w.crime.tell(name,'Você foi atingido!')

@@ -28,7 +28,7 @@ class Heist:
         self.w=world
         self.random=random.Random()
         self.guard=Clerk()
-        self.rest=0.0
+        self.rest=world.data.get('cofre',0.0)       # a new start of the server does not fill the vault
         self.loot=None       # the escape: crew, pot, left, drop, mate
         self.clean()
 
@@ -308,7 +308,7 @@ class Heist:
 
     # ----------------------------------------------------------------- time
     def advance(self,dt):
-        self.rest=max(0,self.rest-dt)
+        self.rest=self.w.data['cofre']=max(0,self.rest-dt)
         self.post(dt)
         here=self.robbers()
         if not self.guarded():self.react(here,dt)

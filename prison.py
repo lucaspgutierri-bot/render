@@ -141,7 +141,7 @@ class Prison:
         p,u=self.w.online[name],self.user(name)
         from crime import EXIT
         u.update(jail=0.0,x=EXIT[0],z=EXIT[1],kit=[],tunnel=0,fuga=False)
-        p.update(x=EXIT[0],z=EXIT[1],cell=-1,dress=False,cuffs=False,task=None,shift=None,talk=-1,msg=text,seq=p['seq']+1)
+        p.update(x=EXIT[0],z=EXIT[1],cell=-1,level=0,seat=-1,scene=None,gesture='',duration=0,dress=False,cuffs=False,task=None,shift=None,talk=-1,msg=text,seq=p['seq']+1)
         self.w.save()
 
     # ---------------------------------------------------------------- menus

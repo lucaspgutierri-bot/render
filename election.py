@@ -185,7 +185,7 @@ class Election:
             return f'Seu voto vai para {arg}. Você pode mudar até o fim.'
         if kind=='c':
             if self.w.guard.muted(u):return 'Sua conta está com restrições e não pode se candidatar.'
-            if u['stars'] if 'stars' in u else False:return 'Resolva sua situação com a polícia antes.'
+            if self.w.crime.stars(name):return 'Resolva sua situação com a polícia antes.'
             if u['ficha']>3:return 'Sua ficha na polícia impede a candidatura.'
             if len(e['cands'])>=8:return 'Já há candidatos demais nesta eleição.'
             if not self.w.life.pay(u,FEE):return 'Saldo insuficiente.'

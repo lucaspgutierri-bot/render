@@ -13,6 +13,9 @@ class Scenes:
 
     def play(self,name,kind,then=None):
         p=self.w.online[name]
+        if p['small'] and kind in ('banho','roupa','tirar'):       # a child never changes on camera
+            if then:self.tell(p,then(name))
+            return
         p.update(scene=dict(kind=kind,t=0.0,then=then),task=None,shift=None,move=(0,0,False),phone=None,gesture=kind,duration=LENGTH[kind],hands=False)
 
     def busy(self,p):return bool(p['scene'])

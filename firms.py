@@ -6,21 +6,23 @@ A shop only sells while its owner or somebody of the team is in the city.
 """
 import math,random,time
 import guard
-from plan import STORES,KINDS,QUAY
+from plan import STORES,KINDS,QUAY,PLOTS
 
 PRICE={'cafe':3500,'market':4200,'gym':4000,'gallery':3200,'garden':3200,'garage':4800,'build':4600}
-OWNED,TEAM,ASKING=2,6,8           # shops per person, workers and requests per shop
+OWNED,TEAM,ASKING=4,6,8           # shops per person, workers and requests per shop
 STOCK,LOT=120,40
 UNIT=.4                           # cost of an item, as part of the usual price
 FAST,CHEAP,TRUCK=1.25,.75,120     # ordering, fetching at the quay, seconds until the truck comes
 CARRIER=35                        # what the shop pays to a worker who fetches the goods
 LEVELS=[('Promoção',.8),('Normal',1.0),('Caro',1.3),('Luxo',1.6)]
 SHARES=[0,10,20,30,40]
-SALE=36.0                         # seconds between residents, at the normal price and reputation 50
+SALE=14.0                         # seconds between residents, at the normal price and reputation 50
 DAY,BILLS=3600,240                # rent, taxes and the attendant, per city day with the shop running
 BACK=.6                           # what the city returns for a shop
 AWAY=21*86400                     # an owner who disappears for three weeks loses the shop, paid as a sale
 NAME=18
+PLOT=1000                         # shop 1000+n is the one on plot n
+OFFERS=[0,.8,1,1.5,2]             # asking price for other players, as part of the value
 
 def many(ask):return f"{len(ask)} pedido"+('s' if len(ask)>1 else '')
 
@@ -38,13 +40,13 @@ class Firms:
     def jobs(self,name):return [int(j) for j,f in self.all.items() if name in f['team']]
     def name(self,j):
         f=self.of(j)
-        return f['name'] if f else STORES[j][2]
+        return f['name'] if f else self.title(j)
     def tell(self,name,text):self.w.crime.tell(name,text)
 
     # ---------------------------------------------------------------- values
     def goods(self,j):
-        from life import GOODS
-        return GOODS[KINDS[j]]
+        from life import GOODS,OWN
+        return OWN.get(j) or GOODS[self.kind(j)]
     def usual(self,j):
         """Price of an average item, the same everywhere for the residents who only pass by."""
         v=[g[1] for g in self.goods(j).values()]
@@ -58,24 +60,34 @@ class Firms:
         """Residents per second. A good reputation makes people care less about the price."""
         good=f['rep']/100
         return LEVELS[f['level']][1]**-(2.6-1.6*good)*(.6+.8*good)/SALE
-    def signs(self):return {j:[f['name'],f['owner']] for j,f in self.all.items()}
+    def signs(self):return {j:[f['name'],f['owner']] for j,f in self.all.items() if int(j)<PLOT}
+
+    # ------------------------------------------ the city's shops and those the players built (plots.py)
+    def kind(self,j):return self.w.plots.at(j)['kind'] if j>=PLOT else KINDS[j]
+    def title(self,j):return self.w.plots.title(j-PLOT) if j>=PLOT else STORES[j][2]
+    def place(self,j):return PLOTS[j-PLOT] if j>=PLOT else STORES[j][:2]
+    def value(self,j):return self.w.plots.value(j-PLOT) if j>=PLOT else PRICE[KINDS[j]]
+    def trade(self,j):return j>=PLOT or KINDS[j] in PRICE
+    def asked(self,f,j):return round(self.value(j)*f['sale'])+max(0,round(f['till'])) if f.get('sale') else 0
 
     # --------------------------------------------------------------- counter
     def rows(self,name,j):
         """Rows of the counter of a shop."""
-        if KINDS[j] not in PRICE:return []
+        if not self.trade(j):return []
         f=self.of(j)
-        if not f:return [['loja_venda','Comprar esta loja',f'{PRICE[KINDS[j]]} EC']]
+        if not f:return [['loja_venda','Comprar esta loja',f'{self.value(j)} EC']]
         if f['owner']==name:return [['gerir','Administrar a loja',f"Caixa {round(f['till'])} EC"+(f" • {many(f['ask'])}" if f['ask'] else '')]]
         if name in f['team']:return [['gerir','Meu emprego aqui',f"{f['share']}% das vendas"]]
+        if self.asked(f,j):return [['loja_venda','Comprar de '+f['owner'],f'{self.asked(f,j)} EC']]
         return [['pedir_vaga','Pedir emprego','Pedido enviado' if name in f['ask'] else 'Loja de '+f['owner']]]
 
     def menu(self,name,j):
         """Confirmation before spending that much."""
         p=self.w.online[name]
-        if p['buying']!=j or self.of(j):return None
-        return dict(id=f's{j}',title='Comprar '+STORES[j][2]+'?',hint='Serviços',rows=[
-            ['loja_sim','Comprar',f'{PRICE[KINDS[j]]} EC'],['loja_nao','Voltar','']])
+        f=self.of(j)
+        if p['buying']!=j or f and not self.asked(f,j):return None
+        return dict(id=f's{j}',title='Comprar '+self.name(j)+'?',hint='Serviços',rows=[
+            ['loja_sim','Comprar',f'{self.asked(f,j) if f else self.value(j)} EC'],['loja_nao','Voltar','']])
 
     def act(self,name,what,j):
         p,u=self.w.online[name],self.user(name)
@@ -83,19 +95,19 @@ class Firms:
         if what=='loja_nao':
             p['buying']=-1
             return ''
-        if KINDS[j] not in PRICE:return None
-        if what=='loja_venda' and not f:
+        if not self.trade(j):return None
+        if what=='loja_venda' and (not f or f['owner']!=name and self.asked(f,j)):
             if len(self.mine(name))>=OWNED:return f'Cada pessoa pode ter até {OWNED} lojas.'
             p['buying']=j
             return ''
         if what=='loja_sim' and p['buying']==j:
             p['buying']=-1
-            if f:return 'Alguém comprou esta loja agora há pouco.'
+            if f:return self.transfer(name,j)
             if len(self.mine(name))>=OWNED:return f'Cada pessoa pode ter até {OWNED} lojas.'
-            if not self.w.life.pay(u,PRICE[KINDS[j]]):return 'Saldo insuficiente.'
-            self.all[str(j)]=dict(owner=name,name=STORES[j][2],level=1,share=20,team=[],ask=[],free=False,till=0.0,stock=LOT,coming=0.0,
-                                  rep=50.0,time=0.0,sold=0,made=0.0,last=[0,0],wait=SALE,served={},seen=time.time())
-            self.w.town.report(f'{name} comprou {STORES[j][2]}')
+            if not self.w.life.pay(u,self.value(j)):return 'Saldo insuficiente.'
+            self.all[str(j)]=self.fresh(name,self.w.plots.free_name(j-PLOT) if j>=PLOT else self.title(j))
+            self.w.town.report(f'{name} comprou {self.title(j)}')
+            if j>=PLOT:self.w.plots.at(j)['owner']=name
             p['phone']=f'f_{j}'
             return 'A loja é sua! Contrate gente e cuide do estoque pelo celular.'
         if what=='gerir' and f and (f['owner']==name or name in f['team']):
@@ -110,6 +122,28 @@ class Firms:
             self.tell(f['owner'],f"{name} pediu emprego em {f['name']}. Responda no celular, em Empresa.")
             return f"Pedido enviado a {f['owner']}."
         return None
+
+    def transfer(self,name,j):
+        """One player buys the shop of another, with its team, goods and till."""
+        f,u=self.of(j),self.user(name)
+        cost=self.asked(f,j)
+        if not cost or f['owner']==name:return 'Esta loja não está mais à venda.'
+        if len(self.mine(name))>=OWNED:return f'Cada pessoa pode ter até {OWNED} lojas.'
+        if not self.w.life.pay(u,cost):return 'Saldo insuficiente.'
+        old=f['owner']
+        self.user(old)['cash']+=cost
+        for side in ('team','ask'):
+            if name in f[side]:f[side].remove(name)
+        f.update(owner=name,sale=0,seen=time.time())
+        if j>=PLOT:self.w.plots.at(j)['owner']=name
+        self.tell(old,f"{name} comprou {f['name']} por {cost} EC.")
+        self.w.town.report(f"{name} comprou {f['name']} de {old}")
+        self.w.online[name]['phone']=f'f_{j}'
+        return 'A loja é sua, com a equipe e o estoque.'
+
+    def fresh(self,owner,title):
+        return dict(owner=owner,name=title,level=1,share=20,team=[],ask=[],free=False,till=0.0,stock=LOT,coming=0.0,
+                    rep=50.0,time=0.0,sold=0,made=0.0,last=[0,0],wait=SALE,served={},seen=time.time(),sale=0)
 
     def refuse_work(self,name,j):
         f=self.of(j)
@@ -161,6 +195,7 @@ class Firms:
         if kind=='n':return 'Nome da placa','Escreva o nome que vai aparecer na fachada. Não use nome de pessoa nem telefone.',[]
         if kind=='v':
             return 'Vender a loja?',f"A cidade paga {self.worth(j)} EC, já com o caixa. A equipe é dispensada.",[['vender_sim','Vender agora',f'{self.worth(j)} EC']]
+        if kind=='z':return self.w.plots.warning(name,j-PLOT) if j>=PLOT else ('Loja','Os prédios antigos da cidade são protegidos.',[])
         if kind=='g':
             rows=[['sim_'+n,'Contratar '+n,'Pediu emprego'] for n in f['ask'][:3]]
             if f['ask']:rows.append(['nao_'+f['ask'][0],'Recusar '+f['ask'][0],''])
@@ -181,9 +216,10 @@ class Firms:
             ['vaga','Quem pode trabalhar','Qualquer pessoa' if f['free'] else 'Só a equipe'],
             [f'g_{j}','Equipe',f"{len(f['team'])} de {TEAM}"+(f" • {many(f['ask'])}" if f['ask'] else '')],
             [f'n_{j}','Mudar o nome da placa',''],
-            [f'v_{j}','Vender a loja',f'{self.worth(j)} EC']]
+            ['anunciar','Anunciar para jogadores',f'{self.asked(f,j)} EC' if f.get('sale') else 'Não está à venda'],
+            [f'v_{j}','Vender para a cidade',f'{self.worth(j)} EC']]+([[f'z_{j}','Demolir a loja','Implosão']] if j>=PLOT else [])
 
-    def worth(self,j):return max(0,round(PRICE[KINDS[j]]*BACK+self.of(j)['till']))
+    def worth(self,j):return max(0,round(self.value(j)*BACK+self.of(j)['till']))
 
     def buy_stock(self,j,cost):
         """The till pays first and the owner completes."""
@@ -224,6 +260,10 @@ class Firms:
             if not self.buy_stock(j,self.cost(j,FAST)):return 'Saldo insuficiente.'
             f['coming']=float(TRUCK)
             return f'{LOT} itens encomendados.'
+        if what=='anunciar':
+            f['sale']=OFFERS[(OFFERS.index(f.get('sale',0))+1)%len(OFFERS)]
+            return ''
+        if kind=='z':return self.w.plots.blow(name,j-PLOT) if what=='implodir' and j>=PLOT else ''
         if what=='preco':
             f['level']=(f['level']+1)%len(LEVELS)
             return ''
@@ -268,6 +308,7 @@ class Firms:
         for n in f['team']:self.tell(n,f"{f['name']} foi vendida. O emprego acabou.")
         if why:self.tell(f['owner'],why)
         del self.all[str(j)]
+        if j>=PLOT:self.w.plots.at(j)['owner']=''
         return v
 
     def rename(self,name,j,text):
@@ -287,7 +328,7 @@ class Firms:
         if p['gig'] or p['work']>=0 or p['cop']:return 'Termine o outro trabalho antes.'
         if self.user(name)['heat']>=1:return 'Despiste a polícia primeiro.'
         if f['stock']+LOT>STOCK:return 'O estoque está cheio.'
-        x,z=STORES[j][:2]
+        x,z=self.place(j)
         spot=self.w.gigs.spot
         p['gig']=dict(kind='carga',points=[(QUAY[0],QUAY[1]+4.0),spot(x,z+6.4)],i=0,left=900.0,pay=0,hits=0,aboard=False,firm=j)
         p['phone']=None
@@ -322,7 +363,7 @@ class Firms:
         look=self.wall>=60
         if look:self.wall=0.0
         for p in self.w.online.values():
-            if p['buying']>=0 and math.hypot(p['x']-STORES[p['buying']][0],p['z']-STORES[p['buying']][1])>7:p['buying']=-1
+            if p['buying']>=0 and math.hypot(p['x']-self.place(p['buying'])[0],p['z']-self.place(p['buying'])[1])>9:p['buying']=-1
         for j,f in list(self.all.items()):
             here=f['owner'] in self.w.online
             if look:

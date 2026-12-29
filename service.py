@@ -6,6 +6,7 @@ complain to the boss: each fair complaint costs part of the pay and the third on
 """
 import math,random
 from plan import STORES,KINDS,ROOMS,SUITE
+from firms import PLOT
 
 ORDERS=5             # served in one shift
 PATIENCE=42.0
@@ -35,8 +36,9 @@ class Service:
 
     def stations(self,j):
         """Free places beside the furniture, far from the counter."""
+        if j>=PLOT:return self.w.plots.stations(j)
         if j in self.stops:return self.stops[j]
-        sx,sz=STORES[j][:2]
+        sx,sz=self.w.firms.place(j)
         out=[]
         for _,fx,fz,w,d in ROOMS[j]:
             for x,z in ((fx-w/2-.5,fz),(fx+w/2+.5,fz),(fx,fz+d/2+.5),(fx,fz-d/2-.5)):
@@ -54,7 +56,7 @@ class Service:
     # ------------------------------------------------------------- the shift
     def start(self,name,j):
         p,u=self.w.online[name],self.user(name)
-        kind=KINDS[j]
+        kind=self.w.firms.kind(j)
         if self.banned(u,kind):return 'O gerente dispensou você hoje. Volte amanhã.'
         why=self.w.firms.refuse_work(name,j)
         if why:return why
@@ -67,8 +69,8 @@ class Service:
 
     def order(self,j,who,what,label,paid=0):
         a,b=self.random.sample(self.stations(j),2) if len(self.stations(j))>1 else self.stations(j)*2
-        texts=STEPS.get(KINDS[j],STEPS['market'])
-        self.shifts[j]['queue'].append(dict(who=who,what=what,label=label,paid=paid,t=0.0,step=0,stops=[(a,texts[0]),(b,texts[1]),((0,-.75),'Entregue no balcão')]))
+        texts=STEPS.get(self.w.firms.kind(j),STEPS['market'])
+        self.shifts[j]['queue'].append(dict(who=who,what=what,label=label,paid=paid,t=0.0,step=0,stops=[(a,texts[0]),(b,texts[1]),(self.w.plots.desk(j) if j>=PLOT else (0,-.75),'Entregue no balcão')]))
 
     def buy(self,name,j,what,label,paid):
         """A player ordered something in a shop with a player at work."""
@@ -86,7 +88,8 @@ class Service:
         if not s['queue']:return None
         o=s['queue'][0]
         (x,z),text=o['stops'][o['step']]
-        return STORES[j][0]+x,STORES[j][1]+z,text,o
+        sx,sz=self.w.firms.place(j)
+        return sx+x,sz+z,text,o
 
     def here(self,p):
         j=p['work']
@@ -109,6 +112,14 @@ class Service:
         s['done']+=1
         s['served']+=max(1,4-int(o['t']/9))
         p.update(gesture='wave',duration=.9)
+        buyer=self.w.online.get(o['who'])
+        why=self.w.firms.kind(j)=='build' and buyer and self.w.life.no_need(o['who'],buyer,o['what'])
+        if why:
+            # Bought elsewhere meanwhile: what was paid goes back and nothing leaves the shop.
+            self.user(o['who'])['cash']+=o['paid']
+            self.w.crime.tell(o['who'],why+' O dinheiro voltou.')
+            s['wait']=.8
+            return 'O cliente não precisa mais.'
         s['part']+=self.w.firms.sale(j,o['paid'],name)
         if o['who'] in self.w.online:
             q,v=self.w.online[o['who']],self.user(o['who'])
@@ -126,7 +137,7 @@ class Service:
         j=p['work']
         s=self.shifts.pop(j)
         p['work']=-1
-        kind=KINDS[j]
+        kind=self.w.firms.kind(j)
         life=self.w.life
         for o in s['queue']:self.give_back(o,j)
         old=life.level(u,kind)
@@ -199,7 +210,7 @@ class Service:
             self.w.crime.tell(s['name'],f"{text}. {s['angry']} de {LIMIT}: na próxima você pode perder o emprego.")
             return
         name=s['name']
-        self.user(name)['fired'][KINDS[j]]=self.day()
+        self.user(name)['fired'][self.w.firms.kind(j)]=self.day()
         self.w.crime.tell(name,self.finish(name,f'{text}. O gerente dispensou você'))
 
     # ----------------------------------------------------------------- time
@@ -211,11 +222,11 @@ class Service:
                 del self.shifts[j]
                 if p:p['work']=-1
                 continue
-            sx,sz=STORES[j][:2]
-            inside=abs(p['x']-sx)<6 and -4.7<p['z']-sz<4.8 and not p['level'] or p['level']>=SUITE and self.w.floors.centre(p['level'])==STORES[j][:2]
+            sx,sz=self.w.firms.place(j)
+            inside=self.w.plots.inside(p)==j-PLOT if j>=PLOT else abs(p['x']-sx)<6 and -4.7<p['z']-sz<4.8 and not p['level'] or p['level']>=SUITE and self.w.floors.centre(p['level'])==self.w.firms.place(j)
             s['gone']=0 if inside else s['gone']+dt
             if s['gone']>30:
-                self.user(s['name'])['fired'][KINDS[j]]=self.day()
+                self.user(s['name'])['fired'][self.w.firms.kind(j)]=self.day()
                 self.w.crime.tell(s['name'],self.finish(s['name'],'Você abandonou o posto e foi dispensado'))
                 continue
             for o in list(s['queue']):
@@ -238,7 +249,7 @@ class Service:
                     if self.w.firms.short(j):
                         self.w.crime.tell(s['name'],self.finish(s['name'],'O estoque acabou. Turno encerrado'))
                         continue
-                    goods=[g[:2] for g in GOODS[KINDS[j]].values() if g[1]<56] or [('Atendimento',0)]
+                    goods=[g[:2] for g in self.w.firms.goods(j).values() if g[1]<56] or [('Atendimento',0)]
                     label,value=self.random.choice(goods)
                     self.order(j,'~'+who,'',label,self.w.firms.price(j,value))
         for p in self.w.online.values():

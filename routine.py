@@ -12,7 +12,7 @@ A walker follows w.script, a list of steps executed by mobility.Walker:
     ['stroll',time]             back to the fixed loop
 """
 import math,random
-from plan import CENTRES,LOTS,STORES,POLICE
+from plan import BLOCKS as CENTRES,LOTS,STORES,POLICE
 from mobility import PATHS,pedestrian
 
 PEOPLE=27
@@ -43,7 +43,7 @@ def night(i):return NIGHTS[(i%9+i//9)%3]
 def job(i):return i%9*3+i//9
 def home(i):return i%9*3+(i//9+1)%3
 def door(j):return STORES[j][0],STORES[j][1]+6.6
-def block(x,z):return min(range(9),key=lambda b:max(abs(x-CENTRES[b][0]),abs(z-CENTRES[b][1]+10)))
+def block(x,z):return min(range(len(CENTRES)),key=lambda b:max(abs(x-CENTRES[b][0]),abs(z-CENTRES[b][1]+10)))
 
 def project(p):
     """Closest point of the pavement network and its edge, in block coordinates."""
@@ -66,7 +66,7 @@ def street(b,start,end):
     for points,other in ((lead,t),(tail,s)):
         x,z=points[0]
         # A lamp post stands in front of the middle door of the promenade.
-        if abs(x)<.5 and 4<z<S-1:points.append((1.3,6.4))
+        if abs(x)<.5 and 2.6<z<S-1:points.append((1.3,6.4))
         if abs(x)<22.6 and -17.3<z<-9 :
             side=1 if (x+other[0]*.5)>=0 else -1
             if abs(x)<19:points.append((side*19,-10.0))

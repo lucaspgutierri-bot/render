@@ -182,6 +182,7 @@ async def ready(server):
             raise Refused('A cidade ainda está acordando. Tente de novo em um minuto.')
         server.world=server.World(None,data)
         server.world.admin.mode='online'
+        server.world.strict=False
         server.vault.saved=server.world.data['seconds']
 
 def report():traceback.print_exc()

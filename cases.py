@@ -8,7 +8,7 @@ import math,random
 from plan import STORES,KINDS,CAMS
 
 FRESH=3600           # a case can be reported for one city day
-WHAT={'assalto':'Um assalto em uma loja','furto':'Um furto em uma loja','arrombamento':'Entraram em uma casa','agressao':'Alguém foi ferido','carteira':'Bateram uma carteira'}
+WHAT={'assalto':'Um assalto em uma loja','furto':'Um furto em uma loja','arrombamento':'Entraram em uma casa','agressao':'Alguém foi ferido','carteira':'Bateram uma carteira','carro':'Levaram um carro'}
 WORK=24.0            # seconds of investigation
 
 def dist(a,b):return math.hypot(a[0]-b[0],a[1]-b[1])

@@ -58,12 +58,14 @@ def bare(user):return TOPS[user["look"][6]][5:]==[2]
 def wear(world,name,look):
     """Validates, charges and applies. None only closes the welcome screen."""
     p,u=world.online[name],world.data['accounts'][name]
+    if not u['styled']:world.growing.first(name)
     u['styled']=True
     if look is None:return ''
     if p['shift'] or p['busy']>0 or p['car']>=0 or p['down']>0 or p['scene'] or p['task'] or u['jail']>0:return 'Termine o que está fazendo antes de trocar de visual.'
     if not isinstance(look,list) or len(look)!=len(SLOTS):return ''
     for v,items in zip(look,SLOTS):
         if type(v) is not int or not 0<=v<len(items):return ''
+    if p['small'] and world.growing.clothes(look):return world.growing.clothes(look)
     if u['fixed'] and look[:CLOSET]!=u['look'][:CLOSET]:return 'Corpo e rosto são escolhidos só ao criar o personagem.'
     new=[(k,v) for k,v in enumerate(look[CLOSET:]) if v not in u['closet'][k]]
     price=sum(SLOTS[CLOSET+k][v][1] for k,v in new)

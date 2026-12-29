@@ -6,8 +6,16 @@ import draw
 
 CENTRES=[(5,-2),(-55,-2),(65,-2),(5,-52),(-55,-52),(65,-52),(-55,48),(5,48),(65,48)]
 LOTS=[(x+d,z) for x,z in CENTRES[:4] for d in (-5,5,-15,15)]
+# The new quarter, north of the old streets: three blocks with shops and the plots where players build theirs.
+# It is not in CENTRES nor in STREETS_Z because the traffic and the residents live by those lists.
+NORTH=[(5,-102),(-55,-102),(65,-102),(-115,-102),(-115,-52),(-115,-2),(-115,48)]
+BLOCKS=CENTRES+NORTH
+PLOTS=[(x+d,z) for x,z in NORTH for d in (-15,-5,5,15)]
 STREETS_X=[-85,-25,35,95]
 STREETS_Z=[-87,-37,13,63]
+ROADS_Z=STREETS_Z+[-137]
+ROADS_X=STREETS_X+[-145]
+LANES_X,LANES_Z=sorted(ROADS_X),sorted(ROADS_Z)      # where the moving traffic drives, evenly spaced
 NAMES=[
     'Padaria Sol','Mercado Maré','Café Aurora','Oficina Sul','Clínica','Farmácia','Bistrô','Livraria','Ateliê',
     'Hotel Farol','Correios','Banco','Escola','Pousada','Galeria','Museu','Restaurante','Florista',
@@ -20,16 +28,22 @@ for i,(x,z) in enumerate(CENTRES):
 for i,(x,z) in enumerate(CENTRES[4:]):
     for j in range(3):
         STORES.append([x+(j-1)*16,z-2,['Cinema','Café Central','Delegacia','Papelaria','Hotel Azul','Lanchonete','Esportes','Oceano','Madeireira','Cantina','Loja Verde','Confeitaria','Jardim','Pastelaria','Restaurante Mar'][i*3+j],2+(j+i)%3])
-BENCHES=[(x+d,z-13) for x,z in CENTRES for d in (-11,11)]
+for i,(x,z) in enumerate(NORTH):
+    for j in range(3):
+        STORES.append([x+(j-1)*16,z-24,['Café Norte','Mercado Novo','Oficina Norte','Galeria Nova','Café do Morro','Academia Norte','Sebo Serrano','Viveiro','Doceria Lua','Padaria do Oeste','Mercado do Poente','Oficina Poente','Galeria do Mar','Café da Serra','Academia Oeste','Livraria Poente','Jardim do Oeste','Casa do Bolo','Ateliê de Arte','Café Mirante','Empório do Oeste'][i*3+j],1+(i*2+j)%3])
+BENCHES=[(x+d,z-13) for x,z in BLOCKS for d in (-11,11)]
 TREES=[(x+d,z-15) for x,z in CENTRES for d in (-20,-11,11,20)]
 TREES+=[(x+d,z+1) for x,z in CENTRES for d in (-22,22)]
 # Nobody plants with a ruler: each one is moved a little, away from the benches and from where people walk.
 import random
 _r=random.Random(77)
 TREES=[(round(x+_r.uniform(-1.5,1.5),2),round(z+_r.uniform(-.7,.15),2)) if i<36 else (round(x-math.copysign(_r.uniform(0,.9),x-min((c[0] for c in CENTRES),key=lambda c:abs(c-x))),2),round(z+_r.uniform(-1.8,1.5),2)) for i,(x,z) in enumerate(TREES)]
+TREES+=[(x+d+_r.uniform(-1,1),z-15+_r.uniform(-.6,.1)) for x,z in NORTH for d in (-20,-11,11,20)]
+TREES=[(round(x,2),round(z,2)) for x,z in TREES]
 LIGHTS=[(x+d,z+8.5) for x,z in CENTRES for d in (-18,0,18)]
 LIGHTS+=[(x+5.4,z+d) for x in STREETS_X for z in STREETS_Z[:-1] for d in (14,35)]
-KINDS="cafe market cafe garage clinic market cafe books fashion lobby office office books lobby gallery gallery cafe garden lobby office cinema market cafe gym market clinic gym cinema cafe police books lobby cafe gym gallery garage cafe garden cafe garden cafe cafe".split()
+LIGHTS+=[(x+d,z+8.5) for x,z in NORTH for d in (-18,0,18)]+[(x+5.4,-137+d) for x in STREETS_X for d in (14,35)]+[(-139.6,z+d) for z in ROADS_Z if z<60 for d in (14,35)]
+KINDS="cafe market cafe garage clinic market cafe books fashion lobby office office books lobby gallery gallery cafe garden lobby office cinema market cafe gym market clinic gym cinema cafe police books lobby cafe gym gallery garage cafe garden cafe garden cafe cafe cafe market garage gallery cafe gym books garden cafe cafe market garage gallery cafe gym books garden cafe gallery cafe market".split()
 assert len(KINDS)==len(STORES)
 # Where building materials are sold.
 SUPPLY=[j for j,s in enumerate(STORES) if s[2] in ('Construção','Madeireira')]
@@ -38,7 +52,7 @@ assert len(SUPPLY)==2
 # Things on the pavements: [model of game/objects.gd, x, z, turn, radius of what stops people, size].
 # The residents walk along x=+-23.6 and z=-29.3, -18 and 9.3 of each block (EDGES in routine.py): keep those free.
 OBJECTS=[]
-for i,(x,z) in enumerate(CENTRES):
+for i,(x,z) in enumerate(BLOCKS):
     a=1 if i%2 else -1
     OBJECTS+=[['hidrante',x+25.2*a,z-6,1.57*a,.24,1],['lixeira',x+25.2,z-13.2,1.57,.36,.95],['lixeira',x-25.2,z-16.5,-1.57,.36,.95],
               ['lixeira',x+12.75*a,z-13,0,.34,.95],['jardineira',x+25.2,z-24,1.57,.4,1],['jardineira',x-25.2,z-9.5,1.57,.4,1],
@@ -368,8 +382,8 @@ VAULT_BOXES=[[x,z,.62,.36] for x,z in VAULT_PILES]+[[-3.2,4.3,.9,.4]]
 # ---- the bay: a wooden quay on the south shore, with a landing pad at its end
 QUAY=[6,72,98,1.7]                      # x of the centre, from z, to z, half width
 PAD=[6,104,6]                           # centre and half size
-BAY=[5,-12,158]                         # circle of water inside the mountains
-COAST=[-101,-104,111,79.5]              # land inside it: x0, z0, x1, z1
+BAY=[-25,-37,184]                         # circle of water inside the mountains
+COAST=[-161,-154,111,79.5]              # land inside it: x0, z0, x1, z1
 # ---- the beach, west of the quay. The bottom goes down in a straight line from FLAT, the same in game/beach.gd.
 BEACH=[-93,71,-4,122]                   # x0, z0, x1 and the rope of buoys
 FLAT,SLOPE,SEA=82,.1,-.85               # where the slope begins, how steep it is and the level of the water
@@ -383,7 +397,9 @@ RIDES=[[1,7,8.54,1.5708],[1,-53,8.54,1.5708],[1,67,8.54,1.5708],[1,7,-41.46,1.57
     [2,-90.1,-12,3.1416],[2,100.1,38,0],[3,9.05,84,0],[3,2.95,84,0],[3,9.05,92,0],[4,6,104,0],
     [5,-55,-32.4,1.5708],[5,65,17.6,1.5708],[6,-39.5,-41.46,1.5708],[6,-39.5,-32.4,1.5708],
     [7,2.5,4.9,1.5708],[7,-57.5,4.9,1.5708],[7,62.5,4.9,1.5708],[7,2.5,-45.1,1.5708],[7,2.5,54.9,1.5708],[7,-57.5,54.9,1.5708],
-    [8,-71,67.9,1.5708],[8,55,67.9,1.5708],[8,82,-91.9,1.5708]]
+    [8,-71,67.9,1.5708],[8,55,67.9,1.5708],[8,82,-91.9,1.5708],
+    [1,13,-91.46,1.5708],[1,56.4,-91.46,1.5708],[7,-57.5,-95.1,1.5708],[1,-63.6,-91.46,1.5708],[7,2.5,-95.1,1.5708],[7,62.5,-95.1,1.5708],
+    [0,-123.6,8.54,1.5708],[0,-107,-91.46,1.5708],[0,-123.6,-41.46,1.5708],[1,-107,8.54,1.5708],[1,-107,58.54,1.5708],[7,-117.5,-45.1,1.5708]]
 # Bus stops on the outer kerb, in the order of the line.
 STOPS=[[-89.6,38],[-55,67.6],[5,67.6],[65,67.6],[99.6,38],[99.6,-12],[65,-91.6],[5,-91.6],[-55,-91.6],[-89.6,-12]]
 # Looks of the drivers of the traffic, by car number (indexes of style.py). tools/riders.gd makes their bodies.
@@ -399,9 +415,10 @@ if __name__=='__main__':
     out=Path(__file__).resolve().parents[1]/'game'/'plan.gd'
     with out.open('w',encoding='utf8') as f:
         f.write('extends RefCounted\n# Generated by tools/plan.py\n')
-        for k in ('CENTRES','LOTS','SUPPLY','STREETS_X','STREETS_Z','STORES','BENCHES','TREES','LIGHTS','OBJECTS','KINDS','ROOMS','POLICE','HIGH','RISE','HOUSE','PLANS','TOWER','LIFT','FULL','LAND','HOTELS','SUITE','SUITE_Y','SUITE_DOOR','SUITE_LINES','SUITE_ITEMS','FLOOR_AT','WARD','STORIES','HALLWAY','BAYS','LIFT_SPOT','DESK','WARD_ITEMS','PRISON','EDGE','PRISON_LAND','FENCE','GATE','HOLE','PIER','CELLS','CELL_W','CELL_DOOR','PRISON_HIGH','PRISON_LINES','PRISON_ZONES','PRISON_ITEMS','TOWERS','CAMS','CINE','CINEMAS','HALL','HALL_HIGH','SCREEN','SEATS','HALL_DOOR','MACHINE','HALL_WALLS','COURT','COURT_AT','COURT_ROOM','COURT_HIGH','COURT_SPOTS','BANK','VAULT','VAULT_ROOM','VAULT_HIGH','BANK_DOOR','BANK_GUARD','BANK_FOLK','BANK_MATE','VAULT_STAIRS','VAULT_EXIT','VAULT_DOOR','VAULT_PILES','QUAY','PAD','BAY','COAST','BEACH','FLAT','SLOPE','SEA','SURF','DEEP','KIOSKS','CHAIRS','BUOYS','RIDES','RIDERS','STOPS','STAGE','RACE','GRID'):
+        for k in ('CENTRES','NORTH','BLOCKS','PLOTS','ROADS_Z','ROADS_X','LOTS','SUPPLY','STREETS_X','STREETS_Z','LANES_X','LANES_Z','STORES','BENCHES','TREES','LIGHTS','OBJECTS','KINDS','ROOMS','POLICE','HIGH','RISE','HOUSE','PLANS','TOWER','LIFT','FULL','LAND','HOTELS','SUITE','SUITE_Y','SUITE_DOOR','SUITE_LINES','SUITE_ITEMS','FLOOR_AT','WARD','STORIES','HALLWAY','BAYS','LIFT_SPOT','DESK','WARD_ITEMS','PRISON','EDGE','PRISON_LAND','FENCE','GATE','HOLE','PIER','CELLS','CELL_W','CELL_DOOR','PRISON_HIGH','PRISON_LINES','PRISON_ZONES','PRISON_ITEMS','TOWERS','CAMS','CINE','CINEMAS','HALL','HALL_HIGH','SCREEN','SEATS','HALL_DOOR','MACHINE','HALL_WALLS','COURT','COURT_AT','COURT_ROOM','COURT_HIGH','COURT_SPOTS','BANK','VAULT','VAULT_ROOM','VAULT_HIGH','BANK_DOOR','BANK_GUARD','BANK_FOLK','BANK_MATE','VAULT_STAIRS','VAULT_EXIT','VAULT_DOOR','VAULT_PILES','QUAY','PAD','BAY','COAST','BEACH','FLAT','SLOPE','SEA','SURF','DEEP','KIOSKS','CHAIRS','BUOYS','RIDES','RIDERS','STOPS','STAGE','RACE','GRID'):
             f.write('const '+k+' = '+json.dumps(globals()[k],ensure_ascii=False)+'\n')
         f.write('const TEMPLATES = '+json.dumps(draw.TEMPLATES,ensure_ascii=False)+'\n')
+        f.write('const SHOP_TEMPLATES = '+json.dumps(draw.SHOP_TEMPLATES,ensure_ascii=False)+'\n')
         # Clothes and hairstyles shared with the client.
         for k in ('SLOTS','CLOSET','SHOP'):
             f.write('const '+k+' = '+json.dumps(getattr(style,k),ensure_ascii=False)+'\n')

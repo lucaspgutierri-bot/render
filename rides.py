@@ -12,6 +12,8 @@ HAUL=(38,.22)      # pay of a delivery: fixed, and per metre
 FARE=5
 FISH=[('uma sardinha',12,30),('uma tainha',28,26),('um robalo',45,18),('uma lula',34,12),('um dourado',80,8),('uma bota velha',0,6)]
 
+SHOAL,SHOAL_GAP=4,40.0          # fish in each place and how far the next shoal is
+
 class Rides:
     def __init__(self,world):
         self.w=world
@@ -28,6 +30,9 @@ class Rides:
         if not car or car.kind!=BOAT:return ''
         if p['hook']>0:return 'A linha já está na água.'
         if abs(car.speed)>.6:return 'Pare o barco para pescar.'
+        spot=p.get('shoal')
+        if spot and spot[2]>=SHOAL and math.hypot(car.box.x-spot[0],car.box.z-spot[1])<SHOAL_GAP:return 'O cardume foi embora. Procure outro mais longe.'
+        if not spot or math.hypot(car.box.x-spot[0],car.box.z-spot[1])>=SHOAL_GAP:p['shoal']=[car.box.x,car.box.z,0]
         p['hook']=self.random.uniform(5,9)
         return 'Linha na água. Fique parado.'
 
@@ -47,6 +52,7 @@ class Rides:
         p['hook']-=dt
         if p['hook']>0:return
         p['hook']=0
+        p['shoal'][2]+=1
         what,pay,_=self.random.choices(FISH,[f[2] for f in FISH])[0]
         pay=round(pay*self.w.town.bonus(self.w.data['accounts'][name]))
         self.w.data['accounts'][name]['cash']+=pay

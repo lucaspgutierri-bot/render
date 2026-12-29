@@ -16,6 +16,9 @@ DIGITS='0123456789abcdefg'
 ROOMS=dict(s='sala',c='cozinha',q='quarto',b='banheiro',r='quarto2',h='corredor')
 LABELS=dict(s='a sala',c='a cozinha',q='o quarto',b='o banheiro',r='o quarto 2',h='o corredor')
 DOORS=dict(s='Sala',c='Cozinha',q='Quarto',b='Banheiro',r='Quarto 2',h='Corredor')
+# The shops of the players: the same squares with other rooms (plots.py).
+SHOP_LABELS=dict(s='o salão',c='o estoque',q='o escritório',b='o banheiro')
+SHOP_DOORS=dict(s='Salão',c='Estoque',q='Escritório',b='Banheiro')
 PRIVATE='bqrchs'            # a door is named after the most private of its two rooms
 # Just inside the entrance one room is needed for whoever arrives: columns 6 to 9, rows 11 to 15.
 HALL=[(i,j) for j in range(11,16) for i in range(6,10)]
@@ -71,12 +74,15 @@ def parts(cells):
         count+=1
     return out,count
 
-def wrong(text):
+def wrong(text,shop=False):
+    LABELS=SHOP_LABELS if shop else globals()['LABELS']
     """Why a drawing cannot be built, or ''."""
     if not isinstance(text,str) or len(text)>257+4*MOST or not FORM.fullmatch(text):return 'Desenho inválido.'
     cells,holes=split(text)
     if len({at(cells,i,j) for i,j in HALL})>1:return 'A entrada precisa ficar em um cômodo só.'
-    for k in 'scqb':
+    if shop and set(cells)-set(LABELS):return 'Desenho inválido.'
+    if shop and at(cells,*HALL[0])!='s':return 'Quem entra precisa chegar no salão.'
+    for k in 'sc' if shop else 'scqb':
         if k not in cells:return f'Falta {LABELS[k]}.'
     for j in range(N):
         for i in range(N):
@@ -162,7 +168,7 @@ def tiles(cells,holes):
     return out
 
 @lru_cache(512)
-def build(text):
+def build(text,shop=False):
     """Walls, doors and rooms of a drawing, in the format of PLANS in plan.py."""
     from plan import solids
     cells,holes=split(text)
@@ -171,7 +177,12 @@ def build(text):
            [X0,Z0,X1,Z0,.18,2,openings(cells,holes,0,0,0)],
            [X0,Z0,X0,Z1,.18,2,openings(cells,holes,1,0,0)],
            [X1,Z0,X1,Z1,.18,2,openings(cells,holes,1,N,0)]]
-    names=['Porta de casa']
+    names=['Porta da loja' if shop else 'Porta de casa']
+    DOORS=SHOP_DOORS if shop else globals()['DOORS']
+    if shop:
+        # Shop windows go almost down to the floor.
+        for h in lines[0][6]:
+            if h[4]=='window':h[2:4]=[.42,2.3]
     for axis in (0,1):
         size=CD if axis else CW
         for line in range(1,N):
@@ -236,6 +247,11 @@ def _rows(*rows):return ''.join(r*n for r,n in rows)
 TEMPLATES=[['Corredor',_rows(('qqqqqqbbbbrrrrrr',6),('h'*16,2),('sssssssssscccccc',8))+'|d063d068d06da083a08da1acw003w008w00dw0g3w0gdw10c'],
     ['Dois ambientes',_rows(('qqqqqqqqbbbbbbbb',7),('sssssssssscccccc',9))+'|d074d079a1acw004w00cw0g3w1gc'],
     ['Aberta',_rows(('qqqqqqqbbbrrrrrr',7),('cccccsssssssssss',9))+'|d076d078d07da15aa15ca15ew003w00dw10cw1gc'],
+    ['Vazia','s'*256]]
+
+SHOP_TEMPLATES=[['Balcão ao fundo',_rows(('ccccccccccbbbbbb',5),('s'*16,11))+'|d055d05cw0g3w0g5w0gbw0gdw10a'],
+    ['Com escritório',_rows(('cccccccqqqqqbbbb',5),('s'*16,11))+'|d054d05ad05ew0g2w0g4w0gcw0gew10aw1ga'],
+    ['Lateral',_rows(('sssssssssssscccc',10),('ssssssssssssbbbb',6))+'|d1c5d1cdw0g2w0g4w0gdw104'],
     ['Vazia','s'*256]]
 
 # ------------------------------------------------------------------ furniture

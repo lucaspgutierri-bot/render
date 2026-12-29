@@ -74,7 +74,7 @@ class Cinema:
         u=self.user(name)
         if self.w.service.banned(u,'cinema'):return 'O gerente dispensou você hoje. Volte amanhã.'
         if h.op:return f'{h.op} já está na máquina.'
-        if self.w.online[name]['gig'] or self.w.online[name]['cop'] or self.w.online[name]['work']>=0:return 'Termine o outro trabalho antes.'
+        if self.w.online[name]['duty'] or self.w.online[name]['gig'] or self.w.online[name]['cop'] or self.w.online[name]['work']>=0:return 'Termine o outro trabalho antes.'
         h.op,h.angry,h.pay,h.told,h.next=name,0,0.0,[],14.0
         self.climb(name,k,True)
         return 'A máquina é sua. Cuide do foco e troque os rolos.'

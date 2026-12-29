@@ -27,7 +27,7 @@ class Phone:
     def enter(self,p):p.update(phone=None,sent=0.0,code='')
     def app(self,at):
         """The module that draws and answers the screen `at`, for those that keep the same four functions."""
-        return next((m for m in (self.w.estate,self.w.stocks,self.w.family,self.w.motor,self.w.services,self.w.calls) if m.owns(at)),None)
+        return next((m for m in (self.w.estate,self.w.stocks,self.w.family,self.w.motor,self.w.services,self.w.calls,self.w.market,self.w.couple,self.w.growing) if m.owns(at)),None)
     def user(self,name):return self.w.data['accounts'][name]
     def mail(self,name):return sum(c['new'] for c in self.user(name)['chats'].values())
 
@@ -55,6 +55,7 @@ class Phone:
             if self.w.guard.moderator(name) and (len(self.w.data['accounts'])>1 or self.w.guard.reports):
                 n=len(self.w.guard.open())
                 rows.append(['moderacao','Moderação',str(n) if n else ''])
+            if u['contato']:rows.append(['mercado','Sombra',''])
         elif self.w.photos.owns(at):
             title,note,rows,photo=self.w.photos.screen(name,at)
             if at=='postar':to='legenda'
@@ -68,7 +69,7 @@ class Phone:
             title,rows=self.w.town.page(name,SAME[at])
         elif at=='policia':title,rows,note=self.w.cases.page(name)
         elif at=='autos':title,note,rows=self.w.justice.record(name)
-        elif at=='empresa' or at[:2] in ('f_','g_','n_','v_'):
+        elif at=='empresa' or at[:2] in ('f_','g_','n_','v_','z_'):
             title,note,rows=self.w.firms.screen(name,at)
             if at[0]=='n' and note and self.w.firms.of(int(at[2:])):to='placa'
         elif at=='contatos':
@@ -94,7 +95,7 @@ class Phone:
         elif at.startswith('m_'):
             to=title=at[2:]
             chat=[m[:2] for m in u['chats'].get(to,dict(log=[]))['log'][-12:]]
-            rows=[['bloquear','Desbloquear' if to in u['blocked'] else 'Bloquear',''],['denunciar','Denunciar','']]+([['telefonar','Ligar','']] if to in self.w.online and to not in u['blocked'] else [])
+            rows=[['bloquear','Desbloquear' if to in u['blocked'] else 'Bloquear',''],['denunciar','Denunciar','']]+([['telefonar','Ligar','']] if to in self.w.online and to not in u['blocked'] else [])+self.w.couple.contact(name,to)
         elif at.startswith('d_'):
             title='Denunciar '+at[2:]
             note='A moderação recebe as últimas mensagens desta conversa, e a pessoa fica bloqueada para você. Se for algo sério, conte também a um adulto de confiança.'
@@ -121,8 +122,9 @@ class Phone:
                   ['info_saude','Saúde',('Doente' if u['sick'] else 'Boa')+f" • preparo {u['fit']}/10"],
                   ['info_ficha','Ficha na polícia',f"{u['ficha']} prisões" if u['ficha'] else 'Limpa'],
                   ['imoveis','Casa e imóveis',f'Lote {lot+1:02d}' if lot>=0 else f"{STORES[h['at']][2]} • {self.w.hotel.left(h)}" if h else 'Sem lugar para morar'],
-                  ['familia','Família',self.w.family.name(u['love']['k']) if u['love'] else 'Carta nova' if u['aunt']==1 else ''],
+                  ['familia','Família',self.w.family.name(u['love']['k']) if u['love'] else u['par']['who'] if u['par'] else 'Pedido novo' if p['asked'] else 'Carta nova' if u['aunt']==1 else ''],
                   ['aparelho','Usar em outro aparelho','Código da conta']]
+        if p['small']:rows=self.w.growing.phone(at,rows)
         return dict(app=at,title=title,rows=rows,note=note,chat=chat,to=to,photo=photo)
 
     def moderate(self,name,at):
@@ -156,7 +158,7 @@ class Phone:
             return ''
         if at is None:return ''
         if what=='voltar':
-            if at[:2] in ('g_','n_','v_'):p['phone']='f_'+at[2:]
+            if at[:2] in ('g_','n_','v_','z_'):p['phone']='f_'+at[2:]
             elif self.w.photos.owns(at):p['phone']=self.w.photos.back(name,at)
             elif self.app(at):p['phone']=self.app(at).back(name,at)
             else:p['phone']={'f_':'empresa','m_':'mensagens','c_':'contatos','d_':'m_'+at[2:],'r_':'moderacao','a_':'pessoas'}.get(at[:2],{'aparelho':'perfil','pessoas':'moderacao','autos':'policia','eleicao':'cidade'}.get(at,'home'))
@@ -177,13 +179,17 @@ class Phone:
         if what=='denunciar' and at.startswith('m_'):
             p['phone']='d_'+at[2:]
             return ''
-        if at in ('home','contatos','mensagens','moderacao','pessoas','empresa') or what[:2] in ('g_','n_','v_') and at[:2]=='f_' or what in ('aparelho','autos','eleicao','imoveis','familia','bolsa','transito') or what.startswith('a_'):
+        if at in ('home','contatos','mensagens','moderacao','pessoas','empresa') or what[:2] in ('g_','n_','v_','z_') and at[:2]=='f_' or what in ('aparelho','autos','eleicao','imoveis','familia','bolsa','transito') or what.startswith('a_'):
             p.update(phone=what,code='')
             if what.startswith('m_') and what[2:] in u['chats']:u['chats'][what[2:]]['new']=0
             return ''
         text=''
-        if at[:2] in ('f_','g_','v_'):text=self.w.firms.manage(name,at,what)
+        if at[:2] in ('f_','g_','v_','z_'):text=self.w.firms.manage(name,at,what)
         elif at=='policia' and what[:2]=='j_':text=self.w.justice.join(name,what)
+        elif what=='casal':
+            p['phone']='casal'
+            return ''
+        elif what=='pedir_par':text=self.w.couple.ask(name,at[2:])
         elif what=='telefonar':return self.w.calls.ring(name,at[2:])
         elif what=='ligar_190':text=self.w.cases.call(name)
         elif what=='namorar':text=self.w.family.propose(name,int(at[2:]))
@@ -197,6 +203,7 @@ class Phone:
             to=at[2:]
             if to in u['blocked']:u['blocked'].remove(to)
             else:u['blocked'].append(to)
+            if u['par'] and u['par']['who']==to and to in u['blocked']:self.w.couple.end(name)
             text=to+(' foi bloqueado.' if to in u['blocked'] else ' foi desbloqueado.')
         elif at.startswith('d_'):
             p['phone']='mensagens'

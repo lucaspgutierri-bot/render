@@ -6,7 +6,7 @@ residents get out, look after the patient and take them to the hospital. A playe
 call while that ambulance is still driving. Posts are the clerk of a shop or the guard of the bank.
 """
 import math,random
-from plan import STORES,KINDS,EDGE,SUITE,STORIES,FLOOR_AT,WARD,WARD_ITEMS,BANK_GUARD,STREETS_X,STREETS_Z
+from plan import STORES,KINDS,EDGE,SUITE,STORIES,FLOOR_AT,WARD,WARD_ITEMS,BANK_GUARD,ROADS_X as STREETS_X,ROADS_Z as STREETS_Z
 from mobility import SPECS,AMBULANCE,Box
 from crime import Patrol,Officer,drive_path,road
 
@@ -197,7 +197,10 @@ class Medic:
         def done(n):
             if c not in self.calls or c['by']!=n:return 'O paciente já foi atendido.'
             if c['who']:
-                q=self.w.online[c['who']]
+                q=self.w.online.get(c['who'])
+                if not q:
+                    self.calls.remove(c)
+                    return 'O paciente foi embora.'
                 q.update(hurt=0.0,down=1.6,hp=70.0,safe=6.0)
                 self.tell(c['who'],f'{n} salvou você! Descanse um pouco.')
                 self.calls.remove(c)
@@ -237,7 +240,7 @@ class Medic:
     # ------------------------------------------------------------- the doctor
     def exam(self,j,o,name):
         """Called when the doctor reaches the counter. True while a treatment has to be chosen."""
-        if KINDS[j]!='clinic' or self.user(name)['diploma']<2 or 'ok' in o:return False
+        if self.w.firms.kind(j)!='clinic' or self.user(name)['diploma']<2 or 'ok' in o:return False
         if 'ill' not in o:
             u=self.w.data['accounts'].get(o['who'])
             ill=u['ill'] if u and u['ill'] else self.random.choice(list(ILLS))
@@ -482,8 +485,8 @@ class Medic:
             if v.care>=CARE or v.t>20:
                 v.stage,v.t='back',0.0
                 if c['who']:
-                    q=self.w.online[c['who']]
-                    q.update(hurt=min(q['hurt'],.2),down=max(q['down'],1.0))
+                    q=self.w.online.get(c['who'])
+                    if q:q.update(hurt=min(q['hurt'],.2),down=max(q['down'],1.0))
                 else:self.healed(c)
             return
         if v.stage=='back':

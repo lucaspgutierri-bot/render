@@ -160,7 +160,7 @@ class Decor:
                 while time.perf_counter()<end:next(d['job'])
             except StopIteration as done:
                 d['job']=None
-                d['note']=self.settle(name,p,d['text'],done.value)
+                d['note']=self.w.plots.settle(name,d['text'],done.value) if isinstance(done.value,tuple) else self.settle(name,p,d['text'],done.value)
             except draw.Full as e:d.update(job=None,note=str(e))
 
     def settle(self,name,p,text,places):

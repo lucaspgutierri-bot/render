@@ -1,9 +1,9 @@
 """Love and family, on the phone (screen 'familia'): dating, engagement, wedding, adoption and a letter from an aunt.
 
-Love is only with the residents of the city, who are all adults. Two players never date each other here: the city
-is public and people of any age play. u['love'] = None or dict(k resident, stage 0 to 2, v feelings 0 to 100,
+Love with the residents of the city, who are all adults. Between two players it is in couple.py, only for whoever
+turned it on. u['love'] = None or dict(k resident, stage 0 to 2, v feelings 0 to 100,
 wait seconds until the next treat, day). u['kid'] = None or dict(name, food, fun, study, grade, wait).
-The child lives in the phone and at home, never in the street, where there are crimes and shots.
+The child lives at home and walks in the city with the parent; couple.py takes it home before any danger.
 """
 import math,random
 from plan import CENTRES
@@ -43,7 +43,8 @@ class Family:
 
     def propose(self,name,k):
         u=self.user(name)
-        if u['love']:return 'Você já está em um relacionamento.'
+        if u['small']:return ''
+        if u['love'] or u['par']:return 'Você já está em um relacionamento.'
         if u['friends'].get(str(k),0)<60:return 'Vocês precisam ser mais próximos.'
         if self.taken(k):return f'{self.name(k)}: Fico feliz, mas eu já tenho alguém.'
         if self.random.random()>.45+u['friends'][str(k)]/200:
@@ -56,6 +57,7 @@ class Family:
     # ------------------------------------------------------------ screens
     def screen(self,name,at):
         u=self.user(name)
+        if u['small']:return self.w.growing.screen(name,'infancia')
         love,kid=u['love'],u['kid']
         if at=='tia':return 'Carta do cartório',f'Sua tia-avó Zulmira mudou para o interior e deixou {AUNT} EC no seu nome, com um bilhete: "Use bem, ou ajude quem precisa."',[['aceitar','Ficar com a herança',f'+{AUNT} EC'],['doar','Doar para as obras da cidade','Boa fama']]
         if at=='adotar':return 'Adoção','A criança mora na sua casa e você cuida dela pelo celular: comida, carinho e escola.',[['k_'+n,n,f'{ADOPTION} EC'] for n in KIDS]
@@ -69,22 +71,28 @@ class Family:
                 n=love['stage']+1
                 rows.append(['pedir',['Pedir em casamento','Casar na praça'][love['stage']],f'{[RING,WEDDING][love["stage"]]} EC' if love['v']>=NEED[n] else f'Carinho {NEED[n]}'])
             rows.append(['terminar','Terminar' if love['stage']<2 else 'Pedir o divórcio',''])
-        else:notes.append('Você está solteiro. Faça amizade com os moradores e peça alguém em namoro na página do contato.')
+        elif not u['par']:notes.append('Você está solteiro. Faça amizade com os moradores e peça alguém em namoro na página do contato.')
         if kid:
-            notes.append(f"{kid['name']} • {kid['grade']}º ano • fome {round(kid['food'])} • alegria {round(kid['fun'])} • lição {round(kid['study'])}/100.")
-            if kid['wait']<=0:rows+=[['f_'+k,f"{t} ({kid['name']})",f'{c} EC' if c else ''] for k,(t,c,_,_) in CARE.items()]
+            notes.append(f"{kid['name']} • {kid['grade']}º ano • fome {round(kid['food'])} • alegria {round(kid['fun'])}.")
         elif self.w.estate.home(name)>=0:rows.append(['adotar','Adotar uma criança',f'{ADOPTION} EC'])
+        rows=self.w.couple.rows(name)+rows
         if u['aunt']==1:rows.insert(0,['tia','Abrir a carta do cartório','Nova'])
-        return 'Família','\n'.join(notes),rows[:8]
+        return 'Família','\n'.join(notes),rows[:7]+[self.w.growing.row(name)]
 
     # ------------------------------------------------------------ actions
     def act(self,name,at,what):
         p,u=self.w.online[name],self.user(name)
         love,kid=u['love'],u['kid']
         life=self.w.life
+        if u['small']:return self.w.growing.act(name,'infancia',what)
+        if what=='infancia':
+            p['phone']=what
+            return ''
         if what in ('tia','adotar'):
             p['phone']=what
             return ''
+        text=self.w.couple.family(name,what)
+        if text is not None:return text
         if at=='tia':
             if u['aunt']!=1:return ''
             u['aunt']=2

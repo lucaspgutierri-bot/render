@@ -8,7 +8,9 @@ and what comes after the arrest in prison.py.
 """
 import math,random
 from collections import deque
-from plan import STORES,KINDS,POLICE,LOTS,STREETS_X,STREETS_Z,VAULT
+from plan import STORES,KINDS,POLICE,LOTS,VAULT
+from plan import ROADS_X,ROADS_Z
+STREETS_X,STREETS_Z=sorted(ROADS_X),sorted(ROADS_Z)
 from mobility import Box
 from holdup import GUN,AMMO,MASK,ROUNDS
 
@@ -143,7 +145,7 @@ class Crime:
 
     def raise_heat(self,name,amount):
         u=self.user(name)
-        if u['jail']>0 or not self.w.data['rules']['police']:return
+        if u['jail']>0 or u['small'] or not self.w.data['rules']['police']:return
         before=int(u['heat'])
         u['heat']=min(STARS+.99,max(u['heat']+amount,1.0 if amount>=1 else 0))
         self.w.online[name]['trace']=self.w.online[name]['x'],self.w.online[name]['z']
@@ -173,7 +175,7 @@ class Crime:
             rows=[]
             if kind in STEAL:rows.append(['furto','Esconder um produto na roupa','Crime'])
             if kind=='garage':rows.append(['municao',f"{ROUNDS} balas, por baixo do pano",f'{AMMO} EC'] if u['gun'] else ['arma','Comprar uma arma, sem perguntas',f'{GUN} EC'])
-            if kind=='garage':rows+=self.w.heist.market(name)
+            if kind=='garage':rows+=self.w.heist.market(name)+self.w.market.desk(name)
             if kind=='fashion' and not u['mask']:rows.append(['mascara','Máscara para o rosto',f'{MASK} EC'])
             if u['gun']:rows.append(['sacar','Sacar a arma','Crime'])
             return rows
@@ -215,6 +217,7 @@ class Crime:
             if what=='municao':return f"Você tem {u['ammo']} balas."
             u['gun']=True
             return 'Você nunca esteve aqui. Use a arma com X.'
+        if what in ('carro','guincho','vender_carro'):return self.w.market.deal(name,what,i)
         if what in ('furadeira','parceiro'):return self.w.heist.shop(name,what)
         if what=='sacar':return self.w.holdup.draw(name)
         if what=='campainha':
