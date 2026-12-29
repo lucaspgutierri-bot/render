@@ -98,8 +98,9 @@ REACH=5.0        # no vehicle reaches farther than this from its centre
 CAR=(HALF_W,HALF_L,2.65,4.85,22,-6,.575,12.2,4,'carro')
 SPECS=[CAR,(.42,1.05,1.45,7.4,27,-2,.62,13.0,2,'moto'),(1.25,4.7,5.6,2.9,16,-4,.7,8.5,9,'ônibus'),
     (1.15,3.0,3.6,3.7,17,-3.5,.55,2.6,4,'barco'),(1.3,4.4,0,6.5,26,-7,0,6.5,4,'helicóptero'),
-    (1.04,2.8,3.5,5.4,25,-5,.56,11.4,4,'ambulância'),CAR[:4]+(29,)+CAR[5:9]+('viatura',),(.3,.9,1.1,3.4,8.6,-1.4,.7,9.0,1,'bicicleta')]
-MOTO,BUS,BOAT,HELI,AMBULANCE,SQUAD,BIKE=1,2,3,4,5,6,7
+    (1.04,2.8,3.5,5.4,25,-5,.56,11.4,4,'ambulância'),CAR[:4]+(29,)+CAR[5:9]+('viatura',),(.3,.9,1.1,3.4,8.6,-1.4,.7,9.0,1,'bicicleta'),
+    (1.15,3.6,4.3,3.3,18,-4,.62,9.0,2,'caminhão')]
+MOTO,BUS,BOAT,HELI,AMBULANCE,SQUAD,BIKE,TRUCK=1,2,3,4,5,6,7,8
 SKY=60.0         # highest a helicopter goes
 HIGH=2.5         # above this nothing on the street touches it
 DECKS=[Box(QUAY[0],(QUAY[1]+QUAY[2])/2,0,QUAY[3],(QUAY[2]-QUAY[1])/2),Box(PAD[0],PAD[1],0,PAD[2],PAD[2])]
@@ -907,7 +908,7 @@ class Mobility:
         if not driver:
             world.crime.tell(car.seat,f'{name} entrou de passageiro.')
             return f'Você vai de passageiro com {car.seat}.'
-        return ('Boa viagem!','Segure firme!','Siga as marcas e pare nos pontos.','Boa navegação! E lança a linha.','Espaço sobe, C desce.','Dirija com cuidado: tem gente esperando.','Viatura em patrulha.' if p['cop']=='policia' else 'Você roubou uma viatura!','Pedale à vontade: não gasta nada.')[car.kind]
+        return ('Boa viagem!','Segure firme!','Siga as marcas e pare nos pontos.','Boa navegação! E lança a linha.','Espaço sobe, C desce.','Dirija com cuidado: tem gente esperando.','Viatura em patrulha.' if p['cop']=='policia' else 'Você roubou uma viatura!','Pedale à vontade: não gasta nada.','Siga a marca, encoste e carregue o caminhão.')[car.kind]
 
     def advance(self,world,dt,now):
         self.age+=dt
