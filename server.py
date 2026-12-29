@@ -1,10 +1,10 @@
 """EcoCoin Life 2 server. Python 3.12. Local by default; ECO_ONLINE=1 opens it to the internet (online.py)."""
 from pathlib import Path
 import asyncio, hashlib, hmac, json, math, os, sys, threading, time, webbrowser
-from plan import LOTS, DEPOTS, STORES, TREES, CENTRES, LIGHTS, BENCHES, ROOMS, PLANS, TOWER, HOUSE, LIFT, LAND, SUITE, EDGE, CINE, CINEMAS, COURT, VAULT, CAMS, plan, deck
+from plan import LOTS, STORES, TREES, CENTRES, LIGHTS, BENCHES, OBJECTS, ROOMS, PLANS, TOWER, HOUSE, LIFT, LAND, SUPPLY, SUITE, EDGE, CINE, CINEMAS, COURT, VAULT, CAMS, plan, deck
 from mobility import Mobility,Box
 from life import Life
-import style,guard
+import style,guard,draw
 from routine import Routine
 from crime import Crime
 from gigs import Gigs
@@ -39,9 +39,8 @@ sys.path.insert(0, str(ROOT / 'vendor'))
 from websockets.asyncio.server import serve
 DB = ROOT / 'local.json'
 WEB = ROOT.parent / 'web'
-DEPOT = DEPOTS[0]
 STAGES = 5
-VERSION = 21      # snapshot format, the same in main.gd
+VERSION = 22      # snapshot format, the same in main.gd
 RATE = 1          # steps between snapshots; the public server uses 2
 
 def seal(key):
@@ -76,8 +75,8 @@ def around(i,j):
         boxes+=[(sx+d*6.165,sz,.395,5.25) for d in (-1,1)]+[(sx,sz-4.855,6.56,.395)]
         boxes+=[(sx+d*3.725,sz+4.86,2.835,.39) for d in (-1,1)]
         boxes+=[(sx+fx,sz+fz,w/2+.24,depth/2+.24) for _,fx,fz,w,depth in room]
-    boxes+=[(sx,sz,1.45,.8) for sx,sz in DEPOTS]+[(sx,sz,1.35,.52) for sx,sz in BENCHES]
-    discs+=[(cx,cz-14,9) for cx,cz in CENTRES]+[(tx,tz,.42) for tx,tz in TREES+LIGHTS]
+    boxes+=[(sx,sz,1.35,.52) for sx,sz in BENCHES]
+    discs+=[(cx,cz-14,9) for cx,cz in CENTRES]+[(tx,tz,.42) for tx,tz in TREES+LIGHTS]+[(o[1],o[2],(o[4]+.2)**2) for o in OBJECTS]
     x,z=i*4+2,j*4+2
     return ([b for b in boxes if abs(b[0]-x)<b[2]+2.01 and abs(b[1]-z)<b[3]+2.01],
             [d for d in discs if abs(d[0]-x)<d[2]**.5+2.01 and abs(d[1]-z)<d[2]**.5+2.01],
@@ -105,6 +104,8 @@ class World:
             # floors, doors left open on each floor (one bit per door), lock and last rent day
             for k,v in (('floors',1),('locked',False),('paid',-1),('plan',0)):lot.setdefault(k,v)
             lot.setdefault('put',{})
+            # What the owner drew (draw.py), materials on the lot and deliveries on the way: [when, stages]
+            for k,v in (('draw',[]),('stock',0),('due',[])):lot.setdefault(k,v)
             lot.setdefault('open',[0]*lot['floors'])
         self.online = {}
         self.data.setdefault('rules',dict(pay=1,police=True,sky=''))
@@ -291,13 +292,9 @@ class World:
             if any(near(bx,bz,1.8) for bx,bz in BENCHES):
                 p.update(energy=100,gesture='stretch',duration=2.1)
                 return 'Você descansou na praça. Fôlego completo.'
-        if op=='e' and any(near(*depot,2.3) for depot in DEPOTS):
-            u['carry']=p['carry']=not p['carry']
-            self.save()
-            return 'Leve o material até a placa do lote.' if p['carry'] else 'Material devolvido.'
         i=min(range(len(LOTS)),key=lambda j:math.hypot(p['x']-LOTS[j][0],p['z']-LOTS[j][1]-3))
         x,z=LOTS[i]
-        if not near(x,z+3): return 'Aproxime-se da placa ou da pilha de madeira.'
+        if not near(x,z+3): return 'Aproxime-se da placa do terreno.'
         l=lots[i]
         if not l['owner']:
             if op!='e':return 'Compre o terreno primeiro.'
@@ -307,25 +304,21 @@ class World:
             l['owner']=name
             self.town.report(name+' comprou um terreno')
             self.save()
-            return f'Terreno comprado • -{LAND} EC. Busque material na pilha de madeira.'
+            return f'Terreno comprado • -{LAND} EC. Desenhe a planta da casa na placa.'
         if op=='b' and name==l['owner'] and not l['job']:
             if l['floors']>1:return 'O prédio já tem inquilinos.'
             l['style']=(l['style']+1)%4
             # A building needs the lift, which only exists in the first plan.
-            if l['style']==TOWER and (l['plan'] or l['put']):l['style']=0
+            if l['style']==TOWER and (l['plan'] or l['put'] or l['draw'] and l['step']>1):l['style']=0
             self.save()
             return 'Modelo • '+['Serra','Litoral','Urbano','Prédio'][l['style']]
-        if op=='l' and name==l['owner']:
-            if l['step']>1 or l['job']:return 'A planta só muda antes das paredes. Depois, use Arrumar a casa.'
-            if l['style']==TOWER:return 'O prédio usa a planta clássica.'
-            l['plan']=(l['plan']+1)%len(PLANS)
-            self.save()
-            return 'Planta • '+PLANS[l['plan']]['name']
         if l['step']>=STAGES:return 'Obra concluída. Entre pela porta.' if l['locked'] is False or l['owner']==name else 'A porta está trancada.'
         if not l['step'] and any(c.box.overlaps(Box(x,z-2.1,0,4.46,4.56)) for c in self.mobility.fleet):
             return 'Retire o carro do terreno antes de iniciar a obra.'
         owner=self.data['accounts'][l['owner']]
         if l['job']=='npc':return 'A equipe já está a caminho.'
+        if not l['step'] and l['style']!=TOWER and not l['draw'] and name==l['owner'] and op in ('e','h','j') and not l['job']:
+            return 'Desenhe a planta da casa primeiro.'
         if op in ('h','j'):
             if name!=l['owner']:return 'Apenas o proprietário pode contratar.'
             if l['job']:
@@ -338,18 +331,19 @@ class World:
             u['cash']-=100
             if op=='h':
                 l['job']='npc'
-                l['worker']=list(DEPOTS[i//4])
+                l['worker']=[x,z+11]
                 l['work']=0
             else:l['job']='vaga'
             self.save()
             return 'Equipe NPC contratada para uma etapa.' if op=='h' else 'Vaga aberta. Outro jogador pode entregar material por 100 EC.'
         if op!='e':return ''
         if name!=l['owner'] and not l['job']:return 'O proprietário precisa abrir uma vaga.'
-        if not p['carry']:return 'Pegue uma carga na pilha de madeira.'
+        if not p['carry'] and not l['stock']:return 'Compre material em uma loja: '+' ou '.join(self.firms.name(j) for j in SUPPLY)+'.'
         if l['job']=='vaga':
             u['cash']+=100
         l['job']=''
-        u['carry']=p['carry']=False
+        if p['carry']:u['carry']=p['carry']=False
+        else:l['stock']-=1
         p.update(gesture='build',duration=1.3)
         l['step']+=1
         if l['step']==STAGES:self.town.report(l['owner']+' terminou a casa')
@@ -517,7 +511,12 @@ class World:
         self.hotel.advance(dt)
         self.mobility.advance(self,dt,time.monotonic())
         self.drivers.advance(dt)
+        self.decor.advance_drawing()
         for (cx,cz),l in zip(LOTS,self.data['lots']):
+            while l['due'] and self.data['seconds']>=l['due'][0][0]:
+                l['stock']+=l['due'].pop(0)[1]
+                self.crime.tell(l['owner'],'O caminhão deixou o material no seu terreno.')
+                self.save()
             if l['job']!='npc':continue
             x,z=l['worker']
             dx,dz=cx-x,cz+3.65-z
@@ -551,7 +550,7 @@ class World:
 
     def personal(self,name):
         player,user=self.online[name],self.data['accounts'][name]
-        return dict(stay=self.hotel.snapshot(name),floor=self.floors.snapshot(name),phone=self.phone.snapshot(name),mail=self.phone.mail(name),life=self.life.snapshot(name),law=self.crime.snapshot(name),gig=self.medic.task(name) or self.cops.task(name) or self.heist.task(name) or self.justice.task(name) or self.events.task(name) or self.gigs.snapshot(name) or self.service.snapshot(name) or self.rides.snapshot(name),event=self.events.snapshot(name),
+        return dict(draft=player['draft'] and player['draft']['note'],stay=self.hotel.snapshot(name),floor=self.floors.snapshot(name),phone=self.phone.snapshot(name),mail=self.phone.mail(name),life=self.life.snapshot(name),law=self.crime.snapshot(name),gig=self.medic.task(name) or self.cops.task(name) or self.heist.task(name) or self.justice.task(name) or self.events.task(name) or self.gigs.snapshot(name) or self.service.snapshot(name) or self.rides.snapshot(name),event=self.events.snapshot(name),
             adm=self.admin.snapshot(name),team=self.admin.staff(name),jail=self.prison.snapshot(name),cine=self.cinema.snapshot(name),court=self.justice.snapshot(name),bank=self.heist.snapshot(name),cam=player['cam'],**self.scenes.snapshot(name),**self.holdup.snapshot(name),
             prompt=self.prompt(name),level=player['level'],car=player['car'],order=user['order'],cash=user['cash'],energy=player['energy'],msg=player['msg'],seq=player['seq'])
 
@@ -562,7 +561,7 @@ def texts(part):return {k:pack(v) for k,v in part.items()}
 
 # Fields sent one row at a time, and how far (in metres) a row is worth every delivery.
 # Beyond that people and parked cars arrive once per second, for the map; the others do not.
-NEAR=dict(people=72.0,walkers=56.0,fleet=84.0,lanes=96.0,lots=1e9,cards=1e9)
+NEAR=dict(people=72.0,walkers=56.0,fleet=84.0,lanes=96.0,lots=1e9,draws=160.0,cards=1e9)
 FAR=('people','fleet')
 
 def person(p,kind=0):
@@ -601,7 +600,8 @@ def rows(w):
         walkers={str(c.i):(c.x,c.z,pack(c.wire())) for c in m.crowd},
         fleet={str(i):(c.box.x,c.box.z,pack(c.wire())) for i,c in enumerate(m.fleet)},
         lanes=w.lanes.rows(w),
-        lots={str(i):(0,0,pack(l)) for i,l in enumerate(w.data['lots'])})
+        lots={str(i):(0,0,pack(l|{'draw':1 if l['draw'] else 0})) for i,l in enumerate(w.data['lots'])},
+        draws={str(i):(*LOTS[i],draw.wire(l['draw'])) for i,l in enumerate(w.data['lots']) if l['draw']})
 
 def differences(new,old,x,z,all_):
     """Text of the rows the player does not have yet."""
@@ -709,6 +709,10 @@ async def handle(ws):
                 if m['adm']=='senha':await world.admin.unlock(name,m.get('user',''),m.get('pass',''),doors.address(ws) if doors and desk else 'local',desk)
                 else:world.admin.act(name,str(m['adm'])[:40],m.get('v',''))
                 ready.add(name)
+            elif 'planta' in m:
+                if not pace.take():continue
+                world.decor.draft(name,m['planta'],bool(m.get('salvar')))
+                ready.add(name)
             elif 'phone' in m or 'say' in m:
                 if not pace.take():continue
                 text=world.phone.say(name,m.get('to'),m['say']) if 'say' in m else world.phone.act(name,str(m['phone'])[:32])
@@ -719,7 +723,7 @@ async def handle(ws):
                 text=style.wear(world,name,m['style'])
                 if text:p.update(msg=text,seq=p['seq']+1)
                 ready.add(name)
-            elif m.get('op') in ('e','h','j','b','l','g','q','f','x','k','u','t') and time.monotonic()-last_action>.22:
+            elif m.get('op') in ('e','h','j','b','g','q','f','x','k','u','t') and time.monotonic()-last_action>.22:
                 last_action=time.monotonic()
                 p['msg']=world.action(name,m['op'])
                 p['seq']+=1

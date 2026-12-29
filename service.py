@@ -16,7 +16,7 @@ DAY=3600
 # kind: what is fetched, what is done with it
 STEPS={'cafe':('Pegue os ingredientes','Prepare o pedido'),'market':('Pegue na prateleira','Embale a compra'),'clinic':('Busque a ficha','Separe o remédio'),
        'gym':('Busque a toalha','Ajuste a esteira'),'books':('Ache o livro','Embrulhe o livro'),'gallery':('Busque o catálogo','Confira a obra'),
-       'lobby':('Busque a chave','Confira a reserva'),'garden':('Escolha as flores','Monte o arranjo'),'garage':('Busque a peça','Prepare a ferramenta'),
+       'lobby':('Busque a chave','Confira a reserva'),'garden':('Escolha as flores','Monte o arranjo'),'build':('Separe as tábuas','Amarre a carga'),'garage':('Busque a peça','Prepare a ferramenta'),
        'fashion':('Ache o tamanho','Passe a peça'),'police':('Busque o formulário','Carimbe o documento'),'office':('Imprima o contrato','Confira os dados')}
 REGULARS=['uma senhora de óculos','um rapaz com fone','uma mãe com pressa','um turista','uma estudante','um pescador','um casal','um senhor de chapéu']
 ANGRY=['Que demora! Vou falar com o gerente.','Desisto. Cadê o atendente?','Atendimento péssimo!']
@@ -238,7 +238,7 @@ class Service:
                     if self.w.firms.short(j):
                         self.w.crime.tell(s['name'],self.finish(s['name'],'O estoque acabou. Turno encerrado'))
                         continue
-                    goods=[g[:2] for g in GOODS[KINDS[j]].values()] or [('Atendimento',0)]
+                    goods=[g[:2] for g in GOODS[KINDS[j]].values() if g[1]<56] or [('Atendimento',0)]
                     label,value=self.random.choice(goods)
                     self.order(j,'~'+who,'',label,self.w.firms.price(j,value))
         for p in self.w.online.values():

@@ -2,7 +2,7 @@
 from bisect import bisect_left,bisect_right
 from operator import itemgetter
 from math import sin, cos, pi, tan, hypot, sqrt, ceil, atan2
-from plan import STREETS_X, STREETS_Z, STORES, LIGHTS, TREES, CENTRES, BENCHES, DEPOTS, LOTS, RIDES, QUAY, PAD, BAY, COAST, RISE
+from plan import STREETS_X, STREETS_Z, STORES, LIGHTS, TREES, CENTRES, BENCHES, OBJECTS, LOTS, RIDES, QUAY, PAD, BAY, COAST, RISE
 
 def clamp(x,low,high):
     return min(high,max(low,x))
@@ -43,9 +43,10 @@ class Box:
 
 STATIC=[Box(x,z+.25,0,6.42,5.33) for x,z,*_ in STORES]
 STATIC.extend(Box(x,z,0,1.19,.38) for x,z in BENCHES)
-STATIC.extend(Box(x,z,0,1.35,.69) for x,z in DEPOTS)
 STATIC.extend(Box(x-2,z+2.94,0,.65,.09) for x,z in LOTS)
 POLES=[(x,z,.19) for x,z in LIGHTS]+[(x,z,.32) for x,z in TREES]
+# Only what stands by the kerb or in the squares: cars do not fit in the alleys.
+POLES.extend((o[1],o[2],o[4]) for o in OBJECTS if o[0] in ('hidrante','jardineira','caixa_fibra','mesa','carrinho'))
 POLES.extend((x,z-14,2.68) for x,z in CENTRES)
 POLES.extend((x+4.6*d,z+4.6*d,.19) for x in STREETS_X for z in STREETS_Z for d in (-1,1))
 for x,z in CENTRES:
@@ -871,7 +872,7 @@ class Mobility:
     def board(self,world,name):
         p=world.online[name]
         if p['car']>=0:return self.park(world,name)
-        if p['carry']:return 'Devolva os materiais antes de dirigir.'
+        if p['carry']:return 'Leve o material a pé ou peça a entrega na loja.'
         # Long vehicles are reached along their whole side.
         def gap(c):
             dx,dz=p['x']-c.box.x,p['z']-c.box.z

@@ -3,7 +3,8 @@
 The player walks with a transparent copy of the piece in front of them. p['fit'] is
 dict(lot,key,turn) while that happens. Only the final place is written, in lot['put'].
 """
-import math
+import json,math,time
+import draw
 from collections import deque
 from plan import LOTS,HOUSE,PLANS,TOWER,plan,spots
 from routine import GUEST
@@ -17,6 +18,36 @@ FIXED=('picture',)      # hangs on a wall
 IN=.09                  # half of an outer wall
 SLACK=.04               # pieces may touch each other and the walls
 BODY=.18                # half width of a person, as in server.house
+
+def reachable(p,boxes,bodies=()):
+    """True when every room of a plan and every person can be reached from the entrance."""
+    step=.1
+    x0,z0=HOUSE[0],HOUSE[1]
+    nx,nz=round((HOUSE[2]-x0)/step)+1,round((HOUSE[3]-z0)/step)+1
+    grid=[bytearray(nx) for _ in range(nz)]
+    solid=[w[:4] for w in p['walls']]+boxes
+    for wx,wz,hw,hd in solid:
+        a,b=max(0,math.ceil((wx-hw-BODY-x0)/step)),min(nx-1,math.floor((wx+hw+BODY-x0)/step))
+        for r in range(max(0,math.ceil((wz-hd-BODY-z0)/step)),min(nz-1,math.floor((wz+hd+BODY-z0)/step))+1):
+            if b>=a:grid[r][a:b+1]=b'\x01'*(b-a+1)
+    def cell(x,z):return round((x-x0)/step),round((z-z0)/step)
+    first=cell(0,HOUSE[3]-.4)
+    if grid[first[1]][first[0]]:return False
+    grid[first[1]][first[0]]=2
+    todo=deque([first])
+    while todo:
+        a,b=todo.popleft()
+        for c,r in ((a+1,b),(a-1,b),(a,b+1),(a,b-1)):
+            if 0<=c<nx and 0<=r<nz and not grid[r][c]:
+                grid[r][c]=2
+                todo.append((c,r))
+    for _,ax,az,bx,bz in p['zones']:
+        (a,b),(c,r)=cell(ax,az),cell(bx,bz)
+        if sum(grid[k][a:c+1].count(2) for k in range(b,r+1))<25:return False
+    for x,z in bodies:
+        a,b=cell(x,z)
+        if not any(grid[r][c]==2 for r in range(max(0,b-2),min(nz,b+3)) for c in range(max(0,a-2),min(nx,a+3))):return False
+    return True
 
 class Decor:
     def __init__(self,world):self.w=world
@@ -80,33 +111,67 @@ class Decor:
 
     def open(self,lot,bodies=()):
         """True when every room and every person can still be reached from the entrance."""
-        step=.1
-        x0,z0=HOUSE[0],HOUSE[1]
-        nx,nz=round((HOUSE[2]-x0)/step)+1,round((HOUSE[3]-z0)/step)+1
-        grid=[bytearray(nx) for _ in range(nz)]
-        solid=[w[:4] for w in plan(lot)['walls']]+[(q[2],q[3],q[6]/2,q[7]/2) for q in self.pieces(lot) if q[6]]
-        for wx,wz,hw,hd in solid:
-            a,b=max(0,math.ceil((wx-hw-BODY-x0)/step)),min(nx-1,math.floor((wx+hw+BODY-x0)/step))
-            for r in range(max(0,math.ceil((wz-hd-BODY-z0)/step)),min(nz-1,math.floor((wz+hd+BODY-z0)/step))+1):
-                if b>=a:grid[r][a:b+1]=b'\x01'*(b-a+1)
-        def cell(x,z):return round((x-x0)/step),round((z-z0)/step)
-        first=cell(0,HOUSE[3]-.4)
-        if grid[first[1]][first[0]]:return False
-        grid[first[1]][first[0]]=2
-        todo=deque([first])
-        while todo:
-            a,b=todo.popleft()
-            for c,r in ((a+1,b),(a-1,b),(a,b+1),(a,b-1)):
-                if 0<=c<nx and 0<=r<nz and not grid[r][c]:
-                    grid[r][c]=2
-                    todo.append((c,r))
-        for _,ax,az,bx,bz in plan(lot)['zones']:
-            (a,b),(c,r)=cell(ax,az),cell(bx,bz)
-            if sum(grid[k][a:c+1].count(2) for k in range(b,r+1))<25:return False
-        for x,z in bodies:
-            a,b=cell(x,z)
-            if not any(grid[r][c]==2 for r in range(max(0,b-2),min(nz,b+3)) for c in range(max(0,a-2),min(nx,a+3))):return False
-        return True
+        return reachable(plan(lot),[(q[2],q[3],q[6]/2,q[7]/2) for q in self.pieces(lot) if q[6]],bodies)
+
+    # ---------------------------------------------------------------- the player's own drawing
+    def site(self,name,p):
+        """(lot, price) where this player may change the plan now, or (reason, 0)."""
+        i=next((i for i,l in enumerate(self.w.data['lots']) if l['owner']==name),-1)
+        if i<0:return 'Compre um terreno primeiro.',0
+        l=self.w.data['lots'][i]
+        if p['car']>=0 or p['level'] or p['shift'] or p['evict'] or p['down']>0 or p['busy']>0 or p['scene']:return 'Agora não.',0
+        if l['style']==TOWER:return 'O prédio usa a planta clássica.',0
+        inside=l['step']>=5 and self.w.life.home(p)==i
+        if not inside and math.hypot(p['x']-LOTS[i][0],p['z']-LOTS[i][1]-3)>4:return 'Volte para perto do seu terreno.',0
+        if l['step']<2:return ('Espere a equipe terminar esta etapa.',0) if l['job'] else (i,0)
+        if l['step']<5:return 'As paredes já subiram. Termine a casa e faça uma reforma.',0
+        if not inside:return 'Entre em casa para fazer a reforma.',0
+        if len(self.inside(i))>1 or any(c.visit and c.visit['lot']==i for c in self.w.mobility.crowd):return 'Espere as visitas saírem.',0
+        return i,REFORM
+
+    def draft(self,name,text,save):
+        """The editor asks whether a drawing is right (save=False) or wants it built. None closes the editor."""
+        p=self.w.online[name]
+        if text is None:
+            p['draft']=None
+            return
+        i,price=self.site(name,p)
+        why=i if isinstance(i,str) else draw.wrong(text)
+        if not why and save and self.w.data['accounts'][name]['cash']<price:why=f'A reforma custa {price} EC.'
+        p['draft']=dict(note=why or ('Arrumando os móveis...' if save else 'ok'),text=text,job=None)
+        if save and not why:p['draft']['job']=draw.furnish(text,lambda places:self.fits(text,places))
+
+    def fits(self,text,places):
+        boxes=[]
+        for key,(_,_,turn) in places.items():
+            k,n=key.split('.')
+            w,d=draw.PIECES[k][int(n)][2:]
+            if w:boxes.append((*places[key][:2],*((d/2,w/2) if turn%2 else (w/2,d/2))))
+        return reachable(draw.build(text),boxes)
+
+    def advance_drawing(self):
+        """Looks for places for the furniture a little per step, so that the city never waits."""
+        end=time.perf_counter()+.003
+        for name,p in self.w.online.items():
+            d=p['draft']
+            if not d or not d['job']:continue
+            try:
+                while time.perf_counter()<end:next(d['job'])
+            except StopIteration as done:
+                d['job']=None
+                d['note']=self.settle(name,p,d['text'],done.value)
+            except draw.Full as e:d.update(job=None,note=str(e))
+
+    def settle(self,name,p,text,places):
+        i,price=self.site(name,p)
+        if isinstance(i,str):return i
+        if not self.w.life.pay(self.w.data['accounts'][name],price):return f'A reforma custa {price} EC.'
+        lot=self.w.data['lots'][i]
+        lot.update(draw=[text,json.dumps(places,separators=(',',':'))],put={},open=[0]*lot['floors'])
+        if price:p.update(x=LOTS[i][0],z=LOTS[i][1]+1.6,move=(0,0,False),tab='',fit=None)
+        self.w.save()
+        self.w.crime.tell(name,f'Reforma pronta • -{price} EC.' if price else 'Planta pronta! Agora compre o material.')
+        return 'pronta'
 
     def inside(self,i):
         return [(q['x']-LOTS[i][0],q['z']-LOTS[i][1]) for q in self.w.online.values() if not q['level'] and self.w.life.home(q)==i]
@@ -146,10 +211,10 @@ class Decor:
             return 'Ande com o móvel, gire e coloque.'
         if what.startswith('planta_') and p['tab']=='reforma':
             n=what[7:]
-            if not n.isdigit() or int(n)>=len(PLANS) or int(n)==lot.get('plan',0) or lot['style']==TOWER:return ''
+            if not n.isdigit() or int(n)>=len(PLANS) or int(n)==lot.get('plan',0) and not lot['draw'] or lot['style']==TOWER:return ''
             if len(self.inside(i))>1 or any(c.visit and c.visit['lot']==i for c in self.w.mobility.crowd):return 'Espere as visitas saírem.'
             if not self.w.life.pay(u,REFORM):return f"Faltam {REFORM-u['cash']} EC para a reforma."
-            lot.update(plan=int(n),put={},open=[0]*lot['floors'])
+            lot.update(plan=int(n),draw=[],put={},open=[0]*lot['floors'])
             p.update(x=LOTS[i][0],z=LOTS[i][1]+1.6,move=(0,0,False),tab='',fit=None)
             return f"Reforma pronta: planta {PLANS[int(n)]['name']} • -{REFORM} EC."
         return None

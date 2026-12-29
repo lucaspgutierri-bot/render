@@ -4,7 +4,7 @@ The server owns every rule. Clients receive a ready-made menu for the current
 place and send back the id of the chosen row.
 """
 import math,random,time
-from plan import LOTS,STORES,KINDS,ITEMS,FULL,HOUSE,SUITE,TOWER,PLANS,CAMS,COURT_AT,BANK,plan,spots
+from plan import SUPPLY,LOTS,STORES,KINDS,ITEMS,FULL,HOUSE,SUITE,TOWER,PLANS,CAMS,COURT_AT,BANK,plan,spots
 from decor import REFORM
 import style
 
@@ -26,13 +26,15 @@ GOODS={
     'lobby':dict(banho=('Banho quente',15,{HIGIENE:100},'banho'),soneca=('Soneca no quarto',40,{SONO:75},'dormir')),
     'garden':dict(flores=('Montar um arranjo',16,{DIVERSAO:28},'lazer')),
     'garage':dict(conserto=('Consertar carro por perto',60,{},'conserto')),
+    'build':dict(material=('Material para uma etapa',40,{},''),entrega=('Uma etapa entregue no terreno',55,{},''),
+                 obra=('Obra inteira entregue no terreno',190,{},'')),
     'fashion':dict(),
     'police':dict(),
     'office':dict(curso=('Curso rápido',45,{DIVERSAO:-5},'curso')),
 }
 WORK={'cafe':'Preparar pedidos','market':'Repor prateleiras','clinic':'Organizar atendimentos','gym':'Orientar treinos',
       'books':'Catalogar livros','cinema':'Projetar o filme','gallery':'Montar exposição','lobby':'Receber hóspedes',
-      'garden':'Podar mudas','garage':'Ajustar motores','office':'Processar documentos','fashion':'Atender clientes','police':'Registrar ocorrências'}
+      'garden':'Podar mudas','garage':'Ajustar motores','build':'Separar materiais','office':'Processar documentos','fashion':'Atender clientes','police':'Registrar ocorrências'}
 TITLES=['Aprendiz','Auxiliar','Profissional','Especialista','Gerente']
 # id: label, price, room. Positions are in ITEMS of tools/plan.py.
 FURNITURE={
@@ -51,6 +53,7 @@ USES={'cama':('Dormir','Recupera o sono'),'cama2':('Dormir','Recupera o sono'),'
       'tv':('Ver televisão','Diversão'),'estante':('Ler um livro','Diversão'),'sofa':('Descansar no sofá','Fôlego e sono'),
       'escrivaninha':('Trabalhar no computador','Renda em casa'),'lavadora':('Lavar as roupas','Higiene'),'guarda_roupa':('Trocar de roupa','')}
 FLOOR_PRICE,RENT,FLOORS=900,70,4
+BACK,TRUCK=30,15       # refund of a load and seconds until the truck comes
 NAMES=['Caio','Rosa','Davi','Lia','Tomás','Nina','Raul','Clara','Hugo','Iara','Bento','Alice','Otávio','Marta','Joel','Vera',
        'Igor','Luna','Paulo','Dora','Saulo','Elisa','Breno','Joana','Mauro','Tainá','Enzo','Flora','Nilo','Aurora','Rui','Gilda',
        'Ciro','Helena','Téo','Sílvia','Ivo','Mel','Zeca','Olga']
@@ -82,7 +85,7 @@ class Life:
         u.setdefault('needs',[80.0]*6)
         for k,v in (('jobs',{}),('friends',{}),('food',0),('fit',0),('wish',0),('done',0)):u.setdefault(k,v)
 
-    def enter(self,p):p.update(talk=-1,said='',said_for=0,shift=None,fit=None,busy=0,back=None,spoke=0,cheer=0,tab='',gig=None,held=0,calm=0)
+    def enter(self,p):p.update(talk=-1,said='',said_for=0,shift=None,fit=None,draft=None,busy=0,back=None,spoke=0,cheer=0,tab='',gig=None,held=0,calm=0)
 
     def weak(self,name):
         n=self.w.data['accounts'][name]['needs']
@@ -176,7 +179,8 @@ class Life:
             firm=self.w.firms.rows(name,i)
             if firm and firm[0][0]=='gerir':rows+=firm
             stay=self.w.hotel.rows(name,i)
-            rows+=self.w.heist.rows(name,i)+self.w.medic.rows(name,i)+stay+[[k,g[0],f'{self.price(k,g[1],i)} EC'] for k,g in GOODS[kind].items() if len(stay)<2]+self.w.town.links(kind)
+            rows+=self.w.heist.rows(name,i)+self.w.medic.rows(name,i)+stay+[[k,g[0],f'{self.price(k,g[1],i)} EC'] for k,g in GOODS[kind].items() if len(stay)<2 and (kind!='build' or not self.no_need(name,p,k))]+self.w.town.links(kind)
+            if kind=='build' and p['carry']:rows.insert(0,['devolver','Devolver o material',f'+{BACK} EC'])
             if kind=='fashion':rows.append(['provador','Provar e comprar roupas','Ver peças'])
             if firm and firm[0][0]!='gerir':rows+=firm       # what is for sale keeps its number
             if i==COURT_AT:rows.append(['forum','Entrar no Fórum',self.w.justice.t and 'Julgamento hoje' or 'Visita'])
@@ -195,10 +199,10 @@ class Life:
             if p['fit']:return dict(id=f'm{i}',title='Mudar de lugar',hint='Mudar de lugar',rows=[['por','Colocar aqui',''],['girar','Girar',''],['largar_movel','Cancelar','']])
             if p['tab']=='arrumar' and mine:
                 rows=self.w.decor.rows(p,i,zone)
-                if lot['style']!=TOWER:rows.append(['reforma','Trocar a planta da casa',f'{REFORM} EC'])
+                if lot['style']!=TOWER:rows.append(['reforma','Mudar a planta da casa',f'{REFORM} EC'])
                 return dict(id=f'h{i}',title='O que você quer mudar?',hint='Arrumar a casa',rows=rows+[['fechar_moveis','Voltar','']])
             if p['tab']=='reforma' and mine and lot['style']!=TOWER:
-                rows=[[f'planta_{k}','Planta '+q['name'],'Atual' if k==lot.get('plan',0) else f'{REFORM} EC'] for k,q in enumerate(PLANS)]
+                rows=[['desenhar','Desenhar a minha planta',f'{REFORM} EC']]+[[f'planta_{k}','Planta '+q['name'],'Atual' if k==lot.get('plan',0) and not lot['draw'] else f'{REFORM} EC'] for k,q in enumerate(PLANS)]
                 return dict(id=f'h{i}',title='Trocar a planta da casa',hint='Reforma',rows=rows+[['fechar_moveis','Voltar','']])
             if p['tab']=='moveis' and mine and len(have)<len(FURNITURE):
                 missing=sorted((k for k in FURNITURE if k not in have),key=lambda k:self.room_of(lot,k)!=zone)
@@ -335,6 +339,20 @@ class Life:
         u['cash']-=price
         return True
 
+    def site(self,name):
+        """The unfinished lot of a player."""
+        return next((l for l in self.w.data['lots'] if l['owner']==name and l['step']<5),None)
+    def missing(self,lot):
+        """Stages without material yet. The crew being paid brings its own."""
+        return 5-lot['step']-lot['stock']-sum(n for _,n in lot['due'])-(lot['job']=='npc')
+    def no_need(self,name,p,what):
+        """Why building material cannot be sold to this player now, or ''."""
+        if what=='material':return 'Você já está levando material.' if p['carry'] else ''
+        lot=self.site(name)
+        if not lot:return 'Entregamos em terrenos com obra.'
+        n=self.missing(lot)
+        return '' if n>=(3 if what=='obra' else 1) else 'O terreno já tem o material que falta.'
+
     def shop(self,name,p,u,j,what,paid=False):
         """paid: the order was charged before and somebody served it now."""
         kind=KINDS[j]
@@ -342,10 +360,20 @@ class Life:
             if p['carry']:return 'Devolva os materiais antes de trabalhar.'
             if min(u['needs'][FOME],u['needs'][SEDE],u['needs'][SONO])<12:return 'Você está sem forças. Coma, beba ou durma antes.'
             return self.w.cinema.operate(name,j) if kind=='cinema' else self.w.service.start(name,j)
+        if what=='devolver' and kind=='build' and p['carry']:
+            u.update(carry=False,cash=u['cash']+BACK)
+            p['carry']=False
+            return f'Material devolvido • +{BACK} EC.'
         if what not in GOODS[kind]:return ''
         label,price,changes,tag=GOODS[kind][what]
         price=self.price(what,price,j)
         car=None
+        if kind=='build':
+            why=self.no_need(name,p,what)
+            if why:
+                # The order waited in the queue and is not needed any more.
+                if paid:u['cash']+=price
+                return why+(' O dinheiro voltou.' if paid else '')
         if what=='conserto':
             near=[c for c in self.w.mobility.fleet if c.damage and not c.fire and not c.wreck and not c.seat
                   and math.hypot(c.box.x-p['x'],c.box.z-p['z'])<34]
@@ -364,6 +392,13 @@ class Life:
             return f'{label} • -{price} EC. Escolha um lugar.'+self.wish(name,tag)
         self.add(u,changes)
         extra=''
+        if what=='material':
+            u['carry']=p['carry']=True
+            extra=' Leve até a placa do terreno.'
+        if what in ('entrega','obra'):
+            lot=self.site(name)
+            lot['due'].append([self.w.data['seconds']+TRUCK,self.missing(lot) if what=='obra' else 1])
+            extra=f' O caminhão chega em {TRUCK} segundos.'
         if car:car.heal()
         if what=='compras':
             u['food']+=3

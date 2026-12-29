@@ -1,17 +1,16 @@
 """Street grid in metres. Run before exporting after changing this file."""
 from pathlib import Path
 import json
+import draw
 
 CENTRES=[(5,-2),(-55,-2),(65,-2),(5,-52),(-55,-52),(65,-52),(-55,48),(5,48),(65,48)]
 LOTS=[(x+d,z) for x,z in CENTRES[:4] for d in (-5,5,-15,15)]
-DEPOTS=[(x-9,z+6) for x,z in CENTRES[:4]]
-DEPOTS[0]=(-4,4)
 STREETS_X=[-85,-25,35,95]
 STREETS_Z=[-87,-37,13,63]
 NAMES=[
     'Padaria Sol','Mercado Maré','Café Aurora','Oficina Sul','Clínica','Farmácia','Bistrô','Livraria','Ateliê',
     'Hotel Farol','Correios','Banco','Escola','Pousada','Galeria','Museu','Restaurante','Florista',
-    'Marina','Prefeitura','Teatro','Armazém','Sorveteria','Academia','Ótica','Posto Médico','Praia Clube']
+    'Marina','Prefeitura','Teatro','Construção','Sorveteria','Academia','Ótica','Posto Médico','Praia Clube']
 STORES=[]
 for i,(x,z) in enumerate(CENTRES):
     for j in range(3):
@@ -19,7 +18,7 @@ for i,(x,z) in enumerate(CENTRES):
 # Promenades and the square leave enough room for public activities.
 for i,(x,z) in enumerate(CENTRES[4:]):
     for j in range(3):
-        STORES.append([x+(j-1)*16,z-2,['Cinema','Café Central','Delegacia','Papelaria','Hotel Azul','Lanchonete','Esportes','Oceano','Marcenaria','Cantina','Loja Verde','Confeitaria','Jardim','Pastelaria','Restaurante Mar'][i*3+j],2+(j+i)%3])
+        STORES.append([x+(j-1)*16,z-2,['Cinema','Café Central','Delegacia','Papelaria','Hotel Azul','Lanchonete','Esportes','Oceano','Madeireira','Cantina','Loja Verde','Confeitaria','Jardim','Pastelaria','Restaurante Mar'][i*3+j],2+(j+i)%3])
 BENCHES=[(x+d,z-13) for x,z in CENTRES for d in (-11,11)]
 TREES=[(x+d,z-15) for x,z in CENTRES for d in (-20,-11,11,20)]
 TREES+=[(x+d,z+1) for x,z in CENTRES for d in (-22,22)]
@@ -27,6 +26,29 @@ LIGHTS=[(x+d,z+8.5) for x,z in CENTRES for d in (-18,0,18)]
 LIGHTS+=[(x+5.4,z+d) for x in STREETS_X for z in STREETS_Z[:-1] for d in (14,35)]
 KINDS="cafe market cafe garage clinic market cafe books fashion lobby office office books lobby gallery gallery cafe garden lobby office cinema market cafe gym market clinic gym cinema cafe police books lobby cafe gym gallery garage cafe garden cafe garden cafe cafe".split()
 assert len(KINDS)==len(STORES)
+# Where building materials are sold.
+SUPPLY=[j for j,s in enumerate(STORES) if s[2] in ('Construção','Madeireira')]
+for j in SUPPLY:KINDS[j]='build'
+assert len(SUPPLY)==2
+# Things on the pavements: [model of game/objects.gd, x, z, turn, radius of what stops people, size].
+# The residents walk along x=+-23.6 and z=-29.3, -18 and 9.3 of each block (EDGES in routine.py): keep those free.
+OBJECTS=[]
+for i,(x,z) in enumerate(CENTRES):
+    a=1 if i%2 else -1
+    OBJECTS+=[['hidrante',x+25.2*a,z-6,1.57*a,.24,1],['lixeira',x+25.2,z-13.2,1.57,.36,.95],['lixeira',x-25.2,z-16.5,-1.57,.36,.95],
+              ['lixeira',x+12.75*a,z-13,0,.34,.95],['jardineira',x+25.2,z-24,1.57,.4,1],['jardineira',x-25.2,z-9.5,1.57,.4,1],
+              ['caixa_fibra',x-25.25*a,z+4.6,-1.57*a,.42,1]]
+for i,(x,z,_,_) in enumerate(STORES):
+    if i%3<2:
+        # The alley between two shops, against the wall of the second.
+        w=x+9.1
+        OBJECTS+=[['caixa_luz',w+.1,z+2.2,-1.57,.3,1]]
+        if i%2:OBJECTS+=[['lixeira',w-.05,z-.2,-1.57,.36,.95],['saco',w,z-.95,i*1.1,.26,1],['saco',w-.1,z-1.5,i*2.3,.24,.85]]
+        else:OBJECTS+=[['papelao',w,z-.6,i*.9,.24,1.15],['papelao',w-.04,z-1.2,i*1.7,.24,1],['saco',w,z-1.9,i*.7,.26,1]]
+    if KINDS[i]=='cafe':
+        for d in (-3.6,3.6):OBJECTS+=[['mesa',x+d,z+7.3,0,.36,1],['cadeira',x+d-.72,z+7.3,1.57,.26,1],['cadeira',x+d+.72,z+7.3,-1.57,.26,1]]
+for k in (0,4,8):OBJECTS.append(['carrinho',CENTRES[k][0]-7.2,CENTRES[k][1]-11.2,0,.9,1])
+OBJECTS=[[n,round(x,2),round(z,2),round(t,2),r,s] for n,x,z,t,r,s in OBJECTS]
 ROOMS=[]
 for kind in KINDS:
     fixtures=[['counter',0,-1.8,3.6,.95],['cabinet',0,-4.45,5.1,.61]]
@@ -41,6 +63,8 @@ for kind in KINDS:
             fixtures+=[['shelf',d*3.66,z,2.88,.73] for z in (-2.15,.16,2.47)]
         elif kind in ('cafe','lobby','office','clinic'):
             fixtures+=[['table' if kind=='cafe' else 'sofa',d*3.92,z,2.62,1.4] for z in (-1.74,1.52)]
+        elif kind=='build':
+            fixtures+=[['lumber' if d<0 else 'bricks',d*4.25,-2.0,2.9 if d<0 else 2.3,1.1],['timber' if d<0 else 'cement',d*4.25,1.75,2.9 if d<0 else 2.3,1.1]]
         elif kind=='garage':
             fixtures+=[['bench',d*4.3,z,2.4,1.13] for z in (-2.2,1.85)]
         elif kind=='fashion':
@@ -182,8 +206,10 @@ for _p,_names in zip(PLANS[1:],(['Porta de casa','Quarto 2','Quarto','Banheiro']
 TOWER=3         # the building style
 
 def plan(lot):
-    """The plan of a lot. Upper floors always use the first one."""
-    return PLANS[0 if lot['style']==TOWER else lot.get('plan',0)]
+    """The plan of a lot: what the owner drew, or one of PLANS. Upper floors always use the first one."""
+    if lot['style']==TOWER:return PLANS[0]
+    if lot.get('draw'):return draw.plan(lot['draw'])
+    return PLANS[lot.get('plan',0)]
 
 # A piece is written "cama.0": the furniture and its position in the list. lot['put'] keeps
 # [x,z,quarter turns] of what the owner moved.
@@ -358,8 +384,9 @@ if __name__=='__main__':
     out=Path(__file__).resolve().parents[1]/'game'/'plan.gd'
     with out.open('w',encoding='utf8') as f:
         f.write('extends RefCounted\n# Generated by tools/plan.py\n')
-        for k in ('CENTRES','LOTS','DEPOTS','STREETS_X','STREETS_Z','STORES','BENCHES','TREES','LIGHTS','KINDS','ROOMS','POLICE','HIGH','RISE','HOUSE','PLANS','TOWER','LIFT','FULL','LAND','HOTELS','SUITE','SUITE_Y','SUITE_DOOR','SUITE_LINES','SUITE_ITEMS','FLOOR_AT','WARD','STORIES','HALLWAY','BAYS','LIFT_SPOT','DESK','WARD_ITEMS','PRISON','EDGE','PRISON_LAND','FENCE','GATE','HOLE','PIER','CELLS','CELL_W','CELL_DOOR','PRISON_HIGH','PRISON_LINES','PRISON_ZONES','PRISON_ITEMS','TOWERS','CAMS','CINE','CINEMAS','HALL','HALL_HIGH','SCREEN','SEATS','HALL_DOOR','MACHINE','HALL_WALLS','COURT','COURT_AT','COURT_ROOM','COURT_HIGH','COURT_SPOTS','BANK','VAULT','VAULT_ROOM','VAULT_HIGH','BANK_DOOR','BANK_GUARD','BANK_FOLK','BANK_MATE','VAULT_STAIRS','VAULT_EXIT','VAULT_DOOR','VAULT_PILES','QUAY','PAD','BAY','COAST','RIDES','RIDERS','STOPS','STAGE','RACE','GRID'):
+        for k in ('CENTRES','LOTS','SUPPLY','STREETS_X','STREETS_Z','STORES','BENCHES','TREES','LIGHTS','OBJECTS','KINDS','ROOMS','POLICE','HIGH','RISE','HOUSE','PLANS','TOWER','LIFT','FULL','LAND','HOTELS','SUITE','SUITE_Y','SUITE_DOOR','SUITE_LINES','SUITE_ITEMS','FLOOR_AT','WARD','STORIES','HALLWAY','BAYS','LIFT_SPOT','DESK','WARD_ITEMS','PRISON','EDGE','PRISON_LAND','FENCE','GATE','HOLE','PIER','CELLS','CELL_W','CELL_DOOR','PRISON_HIGH','PRISON_LINES','PRISON_ZONES','PRISON_ITEMS','TOWERS','CAMS','CINE','CINEMAS','HALL','HALL_HIGH','SCREEN','SEATS','HALL_DOOR','MACHINE','HALL_WALLS','COURT','COURT_AT','COURT_ROOM','COURT_HIGH','COURT_SPOTS','BANK','VAULT','VAULT_ROOM','VAULT_HIGH','BANK_DOOR','BANK_GUARD','BANK_FOLK','BANK_MATE','VAULT_STAIRS','VAULT_EXIT','VAULT_DOOR','VAULT_PILES','QUAY','PAD','BAY','COAST','RIDES','RIDERS','STOPS','STAGE','RACE','GRID'):
             f.write('const '+k+' = '+json.dumps(globals()[k],ensure_ascii=False)+'\n')
+        f.write('const TEMPLATES = '+json.dumps(draw.TEMPLATES,ensure_ascii=False)+'\n')
         # Clothes and hairstyles shared with the client.
         for k in ('SLOTS','CLOSET','SHOP'):
             f.write('const '+k+' = '+json.dumps(getattr(style,k),ensure_ascii=False)+'\n')

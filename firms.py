@@ -8,7 +8,7 @@ import math,random,time
 import guard
 from plan import STORES,KINDS,QUAY
 
-PRICE={'cafe':3500,'market':4200,'gym':4000,'gallery':3200,'garden':3200,'garage':4800}
+PRICE={'cafe':3500,'market':4200,'gym':4000,'gallery':3200,'garden':3200,'garage':4800,'build':4600}
 OWNED,TEAM,ASKING=2,6,8           # shops per person, workers and requests per shop
 STOCK,LOT=120,40
 UNIT=.4                           # cost of an item, as part of the usual price
