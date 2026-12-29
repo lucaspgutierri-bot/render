@@ -1,7 +1,7 @@
 """EcoCoin Life 2 server. Python 3.12. Local by default; ECO_ONLINE=1 opens it to the internet (online.py)."""
 from pathlib import Path
 import asyncio, hashlib, hmac, json, math, os, sys, threading, time, webbrowser
-from plan import LOTS, STORES, TREES, CENTRES, LIGHTS, BENCHES, OBJECTS, ROOMS, PLANS, TOWER, HOUSE, LIFT, LAND, SUPPLY, SUITE, EDGE, CINE, CINEMAS, COURT, VAULT, CAMS, plan, deck
+from plan import STREETS_X, STREETS_Z, LOTS, STORES, TREES, CENTRES, LIGHTS, BENCHES, OBJECTS, ROOMS, PLANS, TOWER, HOUSE, LIFT, LAND, SUPPLY, SUITE, EDGE, CINE, CINEMAS, COURT, VAULT, CAMS, plan, deck
 from mobility import Mobility,Box
 from life import Life
 import style,guard,draw
@@ -9,7 +9,7 @@ from routine import Routine
 from crime import Crime
 from gigs import Gigs
 from town import Town
-from weather import Weather
+from weather import Weather,REPAIR
 from phone import Phone
 from hotel import Hotel
 from decor import Decor
@@ -30,6 +30,16 @@ from floors import Floors
 from drivers import Drivers
 from cops import Cops
 from heist import Heist
+from beach import Beach
+from photos import Photos
+from election import Election
+from estate import Estate
+from stocks import Stocks
+from family import Family
+from motor import Motor
+from services import Services
+from calls import Calls
+from pets import Pets
 import account
 import online
 import shutil
@@ -40,7 +50,7 @@ from websockets.asyncio.server import serve
 DB = ROOT / 'local.json'
 WEB = ROOT.parent / 'web'
 STAGES = 5
-VERSION = 22      # snapshot format, the same in main.gd
+VERSION = 26      # snapshot format, the same in main.gd
 RATE = 1          # steps between snapshots; the public server uses 2
 
 def seal(key):
@@ -84,6 +94,10 @@ def around(i,j):
 
 class Thrown:
     def __init__(self,p):self.x,self.z,self.v=p['x'],p['z'],p['v']
+
+MOVES=(('wave',1.7,'Você acenou.'),('dancar',60.0,'Dançando! Ande para parar.'),('aplaudir',6.0,'Você aplaude.'),('chao',300.0,'Você sentou no chão. Ande para levantar.'))
+
+def road(x,z):return min(min(abs(x-a) for a in STREETS_X),min(abs(z-b) for b in STREETS_Z))<4.1
 
 class World:
     def __init__(self, db=DB, data=None):
@@ -134,11 +148,21 @@ class World:
         self.firms=Firms(self)
         self.justice=Justice(self)
         self.medic=Medic(self)
+        self.beach=Beach(self)
+        self.photos=Photos(self)
+        self.election=Election(self)
+        self.estate=Estate(self)
+        self.stocks=Stocks(self)
+        self.family=Family(self)
+        self.pets=Pets(self)
         self.floors=Floors(self)
         self.drivers=Drivers(self)
         self.cops=Cops(self)
         self.heist=Heist(self)
         self.mobility.on_crash=self.drivers.struck
+        self.motor=Motor(self)        # after the two hooks it wraps
+        self.services=Services(self)
+        self.calls=Calls(self)
         self.tick = 0
 
     def save(self):
@@ -173,7 +197,7 @@ class World:
         self.phone.setup(user)
         self.hotel.setup(user)
         self.guard.setup(user)
-        for part in (self.prison,self.holdup,self.cases,self.service,self.admin,self.justice,self.medic,self.heist):part.setup(user)
+        for part in (self.prison,self.holdup,self.cases,self.service,self.admin,self.justice,self.medic,self.heist,self.photos,self.pets,self.election,self.estate,self.stocks,self.family,self.motor,self.services,self.calls):part.setup(user)
         if user['jail']>0:
             x,z=self.prison.world(*self.prison.cell(6))
             user.update(x=x,z=z,shirt=True)
@@ -190,7 +214,7 @@ class World:
         self.life.enter(self.online[name])
         self.phone.enter(self.online[name])
         self.hotel.enter(self.online[name])
-        for part in (self.scenes,self.prison,self.holdup,self.cases,self.service,self.cinema,self.admin,self.rides,self.events,self.firms,self.justice,self.medic,self.floors,self.cops,self.heist):part.enter(self.online[name])
+        for part in (self.scenes,self.prison,self.holdup,self.cases,self.service,self.cinema,self.admin,self.rides,self.events,self.firms,self.justice,self.medic,self.floors,self.cops,self.heist,self.beach,self.photos,self.pets,self.election,self.estate,self.stocks,self.family,self.motor,self.services,self.calls):part.enter(self.online[name])
         self.online[name].update(dress=user['jail']>0 or user['fuga'],cell=6 if user['jail']>0 else -1)
         return name
 
@@ -233,11 +257,12 @@ class World:
         if self.justice.at(p):
             row=self.justice.first(name)
             return self.justice.act(name,row[0]) if op=='e' and row else ''
+        if op in ('pulo','agachar'):return self.body(p,op)
         if p['level'] and op not in ('e','g','q'):return 'Desça de elevador primeiro.'
         if op=='f':
             if p['down']>0:return 'Espere se levantar.'
             return self.mobility.board(self,name)
-        if p['car']>=0:return (self.rides.fish(name) if op=='e' else '') or 'Estacione e saia do veículo primeiro.'
+        if p['car']>=0:return (self.motor.use(name) or self.rides.fish(name) if op=='e' else '') or 'Estacione e saia do veículo primeiro.'
         if p['down']>0:return 'Espere se levantar.'
         def near(x,z,r=3):
             return math.hypot(p['x']-x,p['z']-z)<=r
@@ -256,15 +281,20 @@ class World:
                 self.scenes.play(name,'vestir',lambda n:'Camiseta vestida.')
             return ''
         if op=='q' and not p['carry']:
-            p.update(gesture='wave',duration=1.7)
-            self.life.greet(name)
-            return 'Você acenou.'
+            # Each press while a gesture lasts goes to the next one; walking ends it.
+            k=next((i+1 for i,(g,*_) in enumerate(MOVES[:-1]) if g==p['gesture']),0)
+            move,seconds,text=MOVES[k]
+            p.update(gesture=move,duration=seconds)
+            if not k:self.life.greet(name)
+            return text
         if p['level']>=SUITE:
             return self.floors.use(name) if op=='e' else ''
         if op=='e':
             if self.medic.here(p,name):return self.medic.use(name)
             if self.service.here(p):return self.service.use(name)
             if self.gigs.here(p):return self.gigs.use(name)
+            if self.beach.first(p):return self.beach.sand(name)
+            if self.weather.here(p):return self.weather.repair(name)
             near_door=self.reach(p)
             if near_door:return self.handle(name,p,*near_door)
             if self.drivers.prompt(name,p):return self.drivers.use(name)
@@ -350,6 +380,20 @@ class World:
         self.save()
         return 'Casa pronta!' if l['step']==STAGES else 'Etapa concluída!'
 
+    def wade(self,p):
+        """Walking in a flooded street is slow."""
+        return 1-.35*self.weather.flood if self.weather.flood>.2 and not p['level'] and road(p['x'],p['z']) else 1
+
+    def body(self,p,op):
+        """Jumping and walking crouched."""
+        if p['down']>0 or p['car']>=0 or p['carry'] or p['seat']>=0 or p['gesture'] not in ('','wave','agachar','chao','dancar','aplaudir'):return ''
+        if op=='agachar':
+            low=p['gesture']!='agachar'
+            p.update(gesture='agachar' if low else '',duration=1e6 if low else 0)
+        elif p['gesture']!='pulo' and p['energy']>6:
+            p.update(gesture='pulo',duration=.72,energy=p['energy']-5)
+        return ''
+
     # ------------------------------------------------------------ inside homes
     def house(self,l,level,dx,dz,doors=True):
         """Walls, closed doors and furniture. Coordinates are relative to the lot."""
@@ -401,7 +445,7 @@ class World:
             return 'Térreo' if not p['level'] else f"{p['level']+1}º andar"
         bit=1<<k
         if l['open'][p['level']]&bit:return '' if self.shut(i,p['level'],k) else 'Saia do vão da porta para fechar.'
-        if k==0 and l['locked'] and l['owner']!=name and p['z']>LOTS[i][1]+2.3:return 'Trancada. Toque a campainha.'
+        if k==0 and l['locked'] and self.estate.resident(i)!=name and p['z']>LOTS[i][1]+2.3:return 'Trancada. Toque a campainha.'
         l['open'][p['level']]|=bit
         return ''
 
@@ -409,6 +453,7 @@ class World:
         """Text of the E button when it is about a job, a door or an arrest."""
         p=self.online[name]
         if p['hurt']>1 and any(c['who']==name for c in self.medic.calls):return 'Ir direto ao hospital'
+        if p['car']>=0 and p['down']<=0:return self.motor.prompt(name)
         if p['car']>=0 or p['down']>0 or p['evict'] or p['scene'] or p['task'] or p['fly']:return ''
         if self.data['accounts'][name]['jail']>0:return 'Fugir no barco' if self.prison.here(p) else ''
         if self.holdup.loot(p)>=0:return 'Pegar a sacola'
@@ -421,7 +466,10 @@ class World:
         if self.medic.here(p,name):return 'Socorrer'
         if self.service.here(p):return self.service.stop(self.service.shifts[p['work']],p['work'])[2]
         if p['level']>=SUITE:return self.floors.prompt(name,p)
+        if self.gigs.here(p) and p['gig']['kind'] in ('ambulante','salva'):return self.beach.prompt(p)
         if self.gigs.here(p):return {'gari':'Recolher o lixo','mutirao':'Recolher o lixo','fiscal':'Vistoriar','carteiro':'Entregar','eletricista':'Consertar','patrulha':'Verificar','pericia':'Procurar pistas','carga':'Entregar as caixas' if p['gig']['i'] else 'Pegar as caixas'}[p['gig']['kind']]
+        if self.beach.first(p):return self.beach.first(p)[1]
+        if self.weather.here(p):return f'Religar a energia • +{REPAIR} EC'
         near=self.reach(p)
         if not near:return self.drivers.prompt(name,p)
         kind,i,k=near
@@ -440,7 +488,8 @@ class World:
             i=min(range(len(LOTS)),key=lambda j:math.hypot(x-LOTS[j][0],z-LOTS[j][1]+2))
             return self.house(self.data['lots'][i],level,x-LOTS[i][0],z-LOTS[i][1])
         if x>EDGE:return self.prison.solid(x,z)
-        if not (-94<x<104 and -96<z<72):return not deck(x,z)
+        if z>71.5 and self.beach.solid(x,z) and not deck(x,z):return True
+        if not (-94<x<104 and -96<z<72):return False if z>71.5 else not deck(x,z)
         if self.events.solid(x,z):return True
         cell=(int(x//4),int(z//4))
         near=GRID.get(cell)
@@ -487,13 +536,15 @@ class World:
             p['ice']=max(0,p['ice']-dt)
             p['duration']=max(0,p['duration']-dt)
             if p['duration']==0:p['gesture']=''
-            if p['gesture'] in ('build','sleep') or p['busy']>0 or p['scene'] or p['seat']>=0 or p['ice']>0:dx=dz=0
+            if p['gesture'] in ('dancar','aplaudir','chao'):self.enjoy(name,p,dt,dx*dx+dz*dz>.01)
+            if p['gesture'] in ('build','sleep','deitado') or p['busy']>0 or p['scene'] or p['seat']>=0 or p['ice']>0:dx=dz=0
             if time.monotonic()-p['last']>.45:dx=dz=0
             p['walk']=dx*dx+dz*dz>.01
-            run=run and p['walk'] and not p['carry'] and p['sacks']<3 and p['energy']>2 and not self.life.weak(name)
+            low=p['gesture']=='agachar'
+            run=run and not low and p['walk'] and not p['carry'] and p['sacks']<3 and p['energy']>2 and not self.life.weak(name)
             p['running']=run
             p['energy']=min(100,max(0,p['energy']+dt*(0 if p['quick'] else -15+self.data['accounts'][name]['fit']*.8 if run else 7)))
-            speed=(2.7 if p['carry'] else 13 if run and p['quick'] else 6 if run else 3.8)*(1-.07*p['sacks'])*dt/max(1,math.hypot(dx,dz))
+            speed=(2.7 if p['carry'] else 13 if run and p['quick'] else 6 if run else 1.9 if low else 3.8)*(1-.07*p['sacks'])*self.beach.pace(p,run)*self.wade(p)*dt/max(1,math.hypot(dx,dz))
             nx,nz=p['x']+dx*speed,p['z']+dz*speed
             free=lambda x,z:not self.blocked(x,z,p['level']) and (p['level'] or not self.mobility.blocked(x,z))
             before=p['x'],p['z']
@@ -501,10 +552,11 @@ class World:
             if free(p['x'],nz):p['z']=nz
             if p['walk'] and before==(p['x'],p['z']):self.unstick(name,p)
             self.data['accounts'][name].update(x=p['x'],z=p['z'])
+        self.weather.advance(dt)
         self.life.advance(dt)
         self.mobility.routine.advance(dt)
         self.crime.advance(dt)
-        for part in (self.scenes,self.prison,self.holdup,self.cases,self.service,self.cinema,self.rides,self.events,self.firms,self.justice,self.medic,self.floors,self.cops,self.heist):part.advance(dt)
+        for part in (self.scenes,self.prison,self.holdup,self.cases,self.service,self.cinema,self.rides,self.events,self.firms,self.justice,self.medic,self.floors,self.cops,self.heist,self.beach,self.photos,self.pets,self.election,self.estate,self.stocks,self.family,self.motor,self.services,self.calls):part.advance(dt)
         self.gigs.advance(dt)
         self.town.advance(dt)
         self.phone.advance(dt)
@@ -544,15 +596,24 @@ class World:
 
     def shared(self):
         """What everybody sees, whole. Used by the tests; the delivery uses common() and rows()."""
-        return dict(version=VERSION,guards=self.hotel.guards(),weather=self.weather.snapshot(),town=self.town.snapshot(),signs=self.firms.signs(),drivers=self.drivers.wire(),medics=self.medic.wire(),chats=self.mobility.routine.snapshot(),**self.mobility.snapshot(),
+        return dict(version=VERSION,guards=self.hotel.guards(),weather=self.weather.snapshot(),town=self.town.snapshot(),signs=self.firms.signs(),drivers=self.drivers.wire(),medics=self.medic.wire(),pets={n:b.wire() for n,b in self.pets.bodies.items()},chats=self.mobility.routine.snapshot(),**self.mobility.snapshot(),
             people=[{k:p[k] for k in ('name','x','z','a','walk','carry','gesture','shirt','running','car','fall','level','armed','mask','dress','cuffs')}|dict(gesture='evicted' if p['evict'] else p['gesture'] or ('phone' if p['phone'] is not None else ''),down=round(p['down'],2),look=self.data['accounts'][p['name']]['look']) for p in self.online.values()],
             lots=self.data['lots'],seconds=self.data['seconds'])
 
     def personal(self,name):
         player,user=self.online[name],self.data['accounts'][name]
         return dict(draft=player['draft'] and player['draft']['note'],stay=self.hotel.snapshot(name),floor=self.floors.snapshot(name),phone=self.phone.snapshot(name),mail=self.phone.mail(name),life=self.life.snapshot(name),law=self.crime.snapshot(name),gig=self.medic.task(name) or self.cops.task(name) or self.heist.task(name) or self.justice.task(name) or self.events.task(name) or self.gigs.snapshot(name) or self.service.snapshot(name) or self.rides.snapshot(name),event=self.events.snapshot(name),
-            adm=self.admin.snapshot(name),team=self.admin.staff(name),jail=self.prison.snapshot(name),cine=self.cinema.snapshot(name),court=self.justice.snapshot(name),bank=self.heist.snapshot(name),cam=player['cam'],**self.scenes.snapshot(name),**self.holdup.snapshot(name),
-            prompt=self.prompt(name),level=player['level'],car=player['car'],order=user['order'],cash=user['cash'],energy=player['energy'],msg=player['msg'],seq=player['seq'])
+            adm=self.admin.snapshot(name),team=self.admin.staff(name),jail=self.prison.snapshot(name),cine=self.cinema.snapshot(name),court=self.justice.snapshot(name),bank=self.heist.snapshot(name),beach=self.beach.snapshot(name),cam=player['cam'],**self.scenes.snapshot(name),**self.holdup.snapshot(name),
+            prompt=self.prompt(name),fuel=self.motor.snapshot(name),level=player['level'],car=player['car'],order=user['order'],cash=user['cash'],energy=player['energy'],msg=player['msg'],seq=player['seq'])
+
+    def enjoy(self,name,p,dt,moving):
+        """Dancing is fun, more in company and at a concert or party. Sitting down rests."""
+        if moving:p.update(gesture='',duration=0)
+        elif p['gesture']=='dancar':
+            near=sum(q['gesture']=='dancar' and q['level']==p['level'] and math.hypot(q['x']-p['x'],q['z']-p['z'])<8 for q in self.online.values())
+            party=self.life.home(p) in self.town.parties or bool(self.events.now) and self.events.now['kind']=='show' and name in self.events.listening()
+            self.life.add(self.data['accounts'][name],{4:dt*(.1+.1*min(3,near-1)+.3*party),5:dt*.1*min(3,near-1)})
+        elif p['gesture']=='chao':p['energy']=min(100,p['energy']+dt*6)
 
     def snapshot(self,name):return self.shared()|self.personal(name)
 
@@ -561,7 +622,7 @@ def texts(part):return {k:pack(v) for k,v in part.items()}
 
 # Fields sent one row at a time, and how far (in metres) a row is worth every delivery.
 # Beyond that people and parked cars arrive once per second, for the map; the others do not.
-NEAR=dict(people=72.0,walkers=56.0,fleet=84.0,lanes=96.0,lots=1e9,draws=160.0,cards=1e9)
+NEAR=dict(people=72.0,pets=52.0,walkers=56.0,fleet=84.0,lanes=96.0,lots=1e9,draws=160.0,cards=1e9)
 FAR=('people','fleet')
 
 def person(p,kind=0):
@@ -599,6 +660,7 @@ def rows(w):
         cards={n:(0,0,pack(w.data['accounts'][n]['look'])) for n in w.online},
         walkers={str(c.i):(c.x,c.z,pack(c.wire())) for c in m.crowd},
         fleet={str(i):(c.box.x,c.box.z,pack(c.wire())) for i,c in enumerate(m.fleet)},
+        pets={n:(b.x,b.z,pack(b.wire())) for n,b in w.pets.bodies.items()},
         lanes=w.lanes.rows(w),
         lots={str(i):(0,0,pack(l|{'draw':1 if l['draw'] else 0})) for i,l in enumerate(w.data['lots'])},
         draws={str(i):(*LOTS[i],draw.wire(l['draw'])) for i,l in enumerate(w.data['lots']) if l['draw']})
@@ -713,6 +775,11 @@ async def handle(ws):
                 if not pace.take():continue
                 world.decor.draft(name,m['planta'],bool(m.get('salvar')))
                 ready.add(name)
+            elif 'foto' in m:
+                if not pace.take():continue
+                text=world.photos.shoot(name,m['foto'])
+                if text:p.update(msg=text,seq=p['seq']+1)
+                ready.add(name)
             elif 'phone' in m or 'say' in m:
                 if not pace.take():continue
                 text=world.phone.say(name,m.get('to'),m['say']) if 'say' in m else world.phone.act(name,str(m['phone'])[:32])
@@ -723,7 +790,7 @@ async def handle(ws):
                 text=style.wear(world,name,m['style'])
                 if text:p.update(msg=text,seq=p['seq']+1)
                 ready.add(name)
-            elif m.get('op') in ('e','h','j','b','g','q','f','x','k','u','t') and time.monotonic()-last_action>.22:
+            elif m.get('op') in ('e','h','j','b','g','q','f','x','k','u','t','pulo','agachar') and time.monotonic()-last_action>.22:
                 last_action=time.monotonic()
                 p['msg']=world.action(name,m['op'])
                 p['seq']+=1

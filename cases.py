@@ -31,6 +31,7 @@ class Cases:
         """seen: a camera caught the face. by is a player, or #n for a resident."""
         for c in self.list:
             if c['by']==by and c['kind']==kind and self.now()-c['at']<20:return c
+        seen=seen and not self.w.weather.out       # no power, no cameras
         c=dict(id=self.list[-1]['id']+1 if self.list else 101,kind=kind,place=STORES[i][2] if where=='loja' else 'Casa' if where=='casa' else 'Rua',
             x=round(x,1),z=round(z,1),at=self.now(),victim=victim,by=by,seen=seen,near=[n for n in self.near(x,z) if n!=by],state='aberto',told='',left=0.0)
         self.list.append(c)
@@ -73,6 +74,7 @@ class Cases:
         p=self.w.online[name]
         if KINDS[i]!='police':return None
         if what=='cameras':
+            if self.w.weather.out:return 'Sem energia: as câmeras estão desligadas.'
             p.update(cam=0,tab='',phone=None)
             return ''
         if what=='ocorrencia':

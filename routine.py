@@ -264,7 +264,7 @@ class Routine:
         if p:p.update(msg=text,seq=p['seq']+1)
 
     def lot_of(self,name):
-        return next((i for i,l in enumerate(self.w.data['lots']) if l['owner']==name and l['step']>=5),-1)
+        return self.w.estate.home(name)
 
     def guest(self,lot,stage='in'):
         """The resident visiting a lot at the given stage, or -1."""

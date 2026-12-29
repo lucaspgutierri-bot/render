@@ -25,7 +25,7 @@ GOODS={
     'gallery':dict(visita=('Visita guiada',15,{DIVERSAO:35,SOCIAL:8},'lazer')),
     'lobby':dict(banho=('Banho quente',15,{HIGIENE:100},'banho'),soneca=('Soneca no quarto',40,{SONO:75},'dormir')),
     'garden':dict(flores=('Montar um arranjo',16,{DIVERSAO:28},'lazer')),
-    'garage':dict(conserto=('Consertar carro por perto',60,{},'conserto')),
+    'garage':dict(conserto=('Consertar e abastecer carro por perto',60,{},'conserto')),
     'build':dict(material=('Material para uma etapa',40,{},''),entrega=('Uma etapa entregue no terreno',55,{},''),
                  obra=('Obra inteira entregue no terreno',190,{},'')),
     'fashion':dict(),
@@ -49,6 +49,7 @@ FURNITURE={
 assert set(FURNITURE)==set(ITEMS)
 ROOMS_IN={'sala':'a sala','cozinha':'a cozinha','corredor':'o corredor','quarto':'o quarto','banheiro':'o banheiro','quarto2':'o quarto 2'}
 # What each piece offers: label, detail
+from estate import POWER
 USES={'cama':('Dormir','Recupera o sono'),'cama2':('Dormir','Recupera o sono'),'cozinha':('Cozinhar',''),'chuveiro':('Tomar banho','Higiene'),
       'tv':('Ver televisão','Diversão'),'estante':('Ler um livro','Diversão'),'sofa':('Descansar no sofá','Fôlego e sono'),
       'escrivaninha':('Trabalhar no computador','Renda em casa'),'lavadora':('Lavar as roupas','Higiene'),'guarda_roupa':('Trocar de roupa','')}
@@ -135,6 +136,8 @@ class Life:
             # A conversation indoors comes before the counter or the house.
             c=self.w.mobility.crowd[p['talk']]
             if c.room and c.state==0 and c.hold>0 and math.hypot(c.x-p['x'],c.z-p['z'])<3.8:return 'npc',p['talk']
+        k=self.w.beach.kiosk(p)
+        if k>=0:return 'quiosque',k
         for j,(x,z,_,_) in enumerate(STORES):
             if math.hypot(p['x']-x,p['z']-z+1.25)<=2.15 and p['z']>=z-1.3:return 'shop',j
         i=self.home(p)
@@ -163,6 +166,7 @@ class Life:
         crime=self.w.crime
         if what=='prisao':return self.w.prison.menu(name)
         if what=='sala':return self.w.cinema.menu(name)
+        if what=='quiosque':return self.w.beach.menu(name,i)
         if what=='tribunal':return self.w.justice.menu(name)
         if what=='assalto':return self.w.holdup.menu(name,i)
         if what=='cam':return dict(id=f'c{i}',title=f'Câmera {i+1} • {CAMS[i][5]}',hint='Câmeras',rows=[['cam_mais','Próxima câmera',''],['cam_menos','Câmera anterior',''],['cam_sair','Sair das câmeras','']])
@@ -170,7 +174,7 @@ class Life:
         if what=='porta':return dict(id=f'p{i}',title='Casa de '+self.w.data['lots'][i]['owner'],hint='Porta trancada',rows=crime.rows(name,what,i))
         if what=='shop':
             kind=KINDS[i]
-            sub=self.w.firms.menu(name,i) or self.w.town.menu(name,i) or self.w.cases.menu(name,i) or self.w.medic.menu(name,i) or self.w.hotel.visits(name,i)
+            sub=self.w.pets.menu(name,i) or self.w.firms.menu(name,i) or self.w.town.menu(name,i) or self.w.cases.menu(name,i) or self.w.medic.menu(name,i) or self.w.hotel.visits(name,i)
             if sub:return sub
             lv=self.level(u,kind)
             rows+=self.w.service.rows(name,i)
@@ -180,6 +184,7 @@ class Life:
             if firm and firm[0][0]=='gerir':rows+=firm
             stay=self.w.hotel.rows(name,i)
             rows+=self.w.heist.rows(name,i)+self.w.medic.rows(name,i)+stay+[[k,g[0],f'{self.price(k,g[1],i)} EC'] for k,g in GOODS[kind].items() if len(stay)<2 and (kind!='build' or not self.no_need(name,p,k))]+self.w.town.links(kind)
+            rows+=self.w.pets.rows(i)
             if kind=='build' and p['carry']:rows.insert(0,['devolver','Devolver o material',f'+{BACK} EC'])
             if kind=='fashion':rows.append(['provador','Provar e comprar roupas','Ver peças'])
             if firm and firm[0][0]!='gerir':rows+=firm       # what is for sale keeps its number
@@ -189,13 +194,14 @@ class Life:
         if what=='home':
             lot=self.w.data['lots'][i]
             have=lot.get('furn',[])
-            mine=lot['owner']==name
+            key=self.w.estate.resident(i)==name          # lives here, as owner or tenant
+            mine=key and lot['owner']==name
             zone=self.zone(p,i)
             if p['level']:
                 title=f"{p['level']+1}º andar • apartamento de {self.tenant(i,p['level'])}"
                 rows=crime.rows(name,'home',i) if not mine else [['aluguel','Conferir o aluguel',f'{RENT} EC por dia']]
                 return dict(id=f"a{i}.{p['level']}",title=title,hint='Apartamento',rows=rows)
-            waiting=self.w.mobility.routine.guest(i,'door') if mine else -1
+            waiting=self.w.mobility.routine.guest(i,'door') if key else -1
             if p['fit']:return dict(id=f'm{i}',title='Mudar de lugar',hint='Mudar de lugar',rows=[['por','Colocar aqui',''],['girar','Girar',''],['largar_movel','Cancelar','']])
             if p['tab']=='arrumar' and mine:
                 rows=self.w.decor.rows(p,i,zone)
@@ -214,15 +220,17 @@ class Life:
                 if k in have and self.room_of(lot,k)==zone:
                     if k=='guarda_roupa':rows.append(['provador',label,'Suas peças'])
                     else:rows.append(['usar_'+k,label,f"{u['food']} ingredientes" if k=='cozinha' else detail])
-            if mine:
+            if key:
                 if zone=='cozinha':rows.append(['festa','Dar uma festa','120 EC'])
+                if not mine:rows.append(['tranca','Destrancar a porta' if lot['locked'] else 'Trancar a porta',''])
+            if mine:
                 if len(have)<len(FURNITURE):rows.append(['moveis','Comprar móveis',f'{len(FURNITURE)-len(have)} opções'])
                 rows.append(['arrumar','Arrumar a casa','Móveis e planta'])
                 rows.append(['tranca','Destrancar a porta' if lot['locked'] else 'Trancar a porta',''])
                 if lot['style']==3 and lot['floors']<FLOORS:rows.append(['andar','Construir mais um andar',f'{FLOOR_PRICE} EC'])
-            else:rows+=crime.rows(name,'home',i)
+            elif not key and lot['owner']!=name:rows+=crime.rows(name,'home',i)
             title={'sala':'Sala','cozinha':'Cozinha','corredor':'Corredor','quarto':'Quarto','banheiro':'Banheiro','quarto2':'Quarto 2'}[zone]
-            return dict(id=f'h{i}',title=title+' • casa de '+lot['owner'],hint='Receber '+NAMES[waiting] if waiting>=0 else title,rows=rows[:9])
+            return dict(id=f'h{i}',title=title+' • casa de '+self.w.estate.resident(i).lstrip('~'),hint='Receber '+NAMES[waiting] if waiting>=0 else title,rows=rows[:9])
         v=u['friends'].get(str(i),0)
         title=NAMES[i]+' • '+bond(v)
         c=self.w.mobility.crowd[i]
@@ -275,6 +283,10 @@ class Life:
         if kind in ('prisao','sala','tribunal','assalto','cam'):
             if what=='abrir':return ''
             return self.w.prison.act(name,what) if kind=='prisao' else self.w.cinema.act(name,what) if kind=='sala' else self.w.justice.act(name,what) if kind=='tribunal' else self.w.holdup.act(name,what,i) if kind=='assalto' else self.w.cases.watch(name,what)
+        if kind=='quiosque':
+            text='' if what=='abrir' else self.w.beach.act(name,what,i)
+            if text:self.w.save()
+            return text
         if what=='abrir':
             p['tab']=''
             if kind=='npc':
@@ -300,6 +312,10 @@ class Life:
             if what=='forum' and i==COURT_AT and not p['carry']:return self.w.justice.visit(name)
             if what[:5]=='cura_':return self.w.medic.treat(name,what,i)
             if what[:7]=='plantao' or what=='internacao':return self.w.medic.act(name,what,i) or ''
+            pet=self.w.pets.act(name,what,i)
+            if pet is not None:
+                self.w.save()
+                return pet
             firm=self.w.firms.act(name,what,i)
             if firm is not None:
                 self.w.save()
@@ -332,6 +348,7 @@ class Life:
 
     def price(self,k,value,j=-1):
         """What an item costs in shop j, which may belong to a player."""
+        if k=='consulta' and self.w.election.rules('saude'):return 0
         return value//2 if k=='consulta' and self.w.town.built('posto') else self.w.firms.price(j,value)
 
     def pay(self,u,price):
@@ -375,9 +392,9 @@ class Life:
                 if paid:u['cash']+=price
                 return why+(' O dinheiro voltou.' if paid else '')
         if what=='conserto':
-            near=[c for c in self.w.mobility.fleet if c.damage and not c.fire and not c.wreck and not c.seat
+            near=[c for c in self.w.mobility.fleet if (c.damage or c.fuel<90 and c.kind in (0,1,5,6)) and not c.fire and not c.wreck and not c.seat
                   and math.hypot(c.box.x-p['x'],c.box.z-p['z'])<34]
-            if not near:return 'Nenhum carro amassado e livre por perto.'
+            if not near:return 'Nenhum carro para consertar ou abastecer por perto.'
             car=min(near,key=lambda c:math.hypot(c.box.x-p['x'],c.box.z-p['z']))
         worker=self.w.service.worker(j)
         if not paid:
@@ -424,14 +441,15 @@ class Life:
     def house(self,name,p,u,i,what):
         lot=self.w.data['lots'][i]
         have=lot.setdefault('furn',[])
-        mine=lot['owner']==name
+        key=self.w.estate.resident(i)==name
+        mine=key and lot['owner']==name
         if p['level']:return f"{self.tenant(i,p['level'])} paga {RENT} EC por dia da cidade." if what=='aluguel' and mine else ''
         moved=self.w.decor.act(name,p,u,i,what)
         if moved is not None:return moved
         if what in ('moveis','fechar_moveis') and mine:
             p['tab']='moveis' if what=='moveis' else ''
             return ''
-        if what=='tranca' and mine:
+        if what=='tranca' and key:
             lot['locked']=not lot['locked']
             if lot['locked'] and not self.w.shut(i,0,0):
                 lot['locked']=False
@@ -445,7 +463,7 @@ class Life:
             return f"{lot['floors']}º andar pronto! {self.tenant(i,lot['floors']-1)} alugou por {RENT} EC ao dia."+self.wish(name,'movel')
         if what.startswith('comprar_'):
             k=what[8:]
-            if lot['owner']!=name or k not in FURNITURE or k in have:return ''
+            if not mine or k not in FURNITURE or k in have:return ''
             label,price,_=FURNITURE[k]
             for q in self.w.online.values():
                 for _,fx,fz,_,_,w,d in spots(lot,k,False):
@@ -464,6 +482,7 @@ class Life:
         if not what.startswith('usar_') or what[5:] not in have:return ''
         k=what[5:]
         if k not in USES or k=='guarda_roupa':return ''
+        if k in POWER and key and self.w.estate.dark(name):return 'Sem luz e sem água. Pague a conta em Perfil, no celular.'
         if self.zone(p,i)!=self.room_of(lot,k):return 'Vá até '+ROOMS_IN[self.room_of(lot,k)]+'.'
         if k in ('cama','cama2'):
             if u['needs'][SONO]>92:return 'Você não está com sono.'

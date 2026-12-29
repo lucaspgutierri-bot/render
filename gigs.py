@@ -19,6 +19,9 @@ GIGS={
     'mutirao':('Mutirão','','Recolha o lixo','trash'),
     'carga':('Carga da loja','','Pegue as caixas','parcel'),
     'pericia':('Investigação','','Procure pistas aqui','cone'),
+    'ambulante':('Vendedor de praia','','Ofereça água de coco','pessoa'),
+    'salva':('Salva-vidas','','Nade até quem pediu ajuda','pessoa'),
+    'travessia':('Travessia a nado','','Contorne a boia',''),
     'patrulha':('Policial','police','Verifique o local','cone'),
 }
 AREA={'carteiro':24.0}
@@ -106,13 +109,14 @@ class Gigs:
     def here(self,p):
         """True when E finishes the current stop."""
         g=p['gig']
-        return bool(g) and g['kind']!='taxi' and p['car']<0 and not p['level'] and dist(g['points'][g['i']],(p['x'],p['z']))<1.9
+        return bool(g) and g['kind'] not in ('taxi','travessia') and p['car']<0 and not p['level'] and dist(g['points'][g['i']],(p['x'],p['z']))<1.9
 
     def use(self,name):
         p,u=self.w.online[name],self.w.data['accounts'][name]
         g=p['gig']
         if g['kind']=='carga':return self.w.firms.haul(name)
         if g['kind']=='pericia':return self.w.justice.clue(name)
+        if g['kind'] in ('ambulante','salva'):return self.w.beach.use(name)
         if g['kind']=='eletricista':
             self.w.life.start(p,'poste',g['i'],2,self.w.life.level(u,'eletricista'))
             return 'Conserte a fiação!'
@@ -184,6 +188,8 @@ class Gigs:
         if not g:return None
         x,z=g['points'][g['i']]
         title,_,text,prop=GIGS[g['kind']]
+        if g['kind']=='salva' and g['i']%2:text,prop='Leve a pessoa até a areia',''
+        if g['kind']=='travessia' and g['i']==len(g['points'])-1:text='Volte nadando para a areia'
         if g['kind']=='carga' and g['i']:text='Entregue em '+self.w.firms.name(g['firm'])
         if g['kind']=='taxi':
             if g['aboard']:text,prop='Leve ao destino',''

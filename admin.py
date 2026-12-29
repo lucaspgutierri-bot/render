@@ -23,7 +23,7 @@ POWERS=dict(voar='Voar',poderes='Superpoderes',dinheiro='Criar dinheiro',armas='
 ARMS=['Arma comum','Pistola dourada','Raio congelante','Canhão de vento']
 ABOUT=['','Dano dobrado e munição sem fim','Paralisa por 5 segundos','Joga longe sem ferir']
 HOURS=[('hora_6','Amanhecer',6),('hora_12','Meio-dia',12),('hora_17','Fim de tarde',17.6),('hora_21','Noite',21)]
-SKIES=[('tempo_sol','Sol',(0.0,0.0,0.0)),('tempo_nublado','Nublado',(0.0,0.0,.9)),('tempo_chuva','Chuva',(1.0,1.0,1.0)),('tempo_auto','Automático',None)]
+SKIES=[('tempo_sol','Sol',(0.0,0.0,0.0)),('tempo_nublado','Nublado',(0.0,0.0,.9)),('tempo_chuva','Chuva',(1.0,1.0,1.0)),('tempo_temporal','Temporal',(1.0,1.0,1.0,1.0,1.0,(-1,0))),('tempo_auto','Automático',None)]
 TABS=[('eu','Poderes',('voar','poderes','armas')),('gente','Pessoas',('dinheiro','armas','mover','policia','moderar','suspender')),('mundo','Mundo',('mundo','avisar','dinheiro')),('eventos','Eventos',('eventos',)),('equipe','Equipe',()),('registro','Registro',())]
 FIELD=dict(gente='Valor em EC',mundo='Aviso ou valor em EC',eventos='Prêmio em EC (opcional)',equipe='Apelido de quem vai moderar')
 

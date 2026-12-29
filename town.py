@@ -44,7 +44,7 @@ class Town:
     # ----------------------------------------------------------------- shared
     def day(self):return self.w.mobility.routine.day()
     def built(self,k):return self.t['works'].get(k,0)>=WORKS[k][1]
-    def bonus(self,u):return (1+BONUS*u['diploma'])*self.w.data['rules']['pay']
+    def bonus(self,u):return (1+BONUS*u['diploma'])*self.w.data['rules']['pay']*self.w.election.wage()
 
     def report(self,text):
         """Newest first. The newspaper shows eight."""
@@ -83,10 +83,12 @@ class Town:
             else:
                 for v,need in LOANS.items():
                     rows.append([f'emp_{v}',f'Empréstimo de {v} EC',f'{PARTS}x de {round(v*(1+COST)/PARTS)} EC' if u['diploma']>=need else 'Exige Técnico'])
+            rows.append(['bolsa','Bolsa de valores','Ações'])
         elif tab=='prefeitura':
             title=f"Prefeitura • saneamento {round(100-self.t['dirt'])}%"
             for k,(label,cost,_,_) in WORKS.items():
                 rows.append([f'obra_{k}',label,'Pronta' if self.built(k) else f"{self.t['works'].get(k,0)}/{cost} EC"])
+            rows.insert(0,self.w.election.row())
             if not p['gig'] and not p['cop']:rows.append(['mutirao','Mutirão de limpeza','Voluntário'])
         elif tab=='faculdade':
             d=u['diploma']
@@ -115,8 +117,19 @@ class Town:
         # Only rows on screen are accepted.
         if what not in [r[0] for r in self.menu(name,i)['rows']]:return None
         if what.startswith('info_'):return ''
-        if tab=='banco':return self.bank(u,what)
+        if tab=='banco':
+            if what=='bolsa':
+                p['tab']=''
+                why=self.w.phone.refuse(name)
+                if not why:p['phone']='bolsa'
+                return why
+            return self.bank(u,what)
         if tab=='prefeitura':
+            if what=='eleicao':
+                p['tab']=''
+                why=self.w.phone.refuse(name)
+                if not why:p['phone']='eleicao'
+                return why
             if what=='mutirao':
                 p['tab']=''
                 return self.w.gigs.start(name,'mutirao',i)
@@ -193,7 +206,7 @@ class Town:
     # ------------------------------------------------------------------ party
     def party(self,name,p,u,i):
         lot=self.w.data['lots'][i]
-        if lot['owner']!=name or p['level']:return ''
+        if self.w.estate.resident(i)!=name or p['level']:return ''
         if u['party']==self.day():return 'Uma festa por dia. Os vizinhos agradecem!'
         if not self.w.life.pay(u,PARTY):return 'Saldo insuficiente.'
         u['party']=self.day()

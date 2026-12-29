@@ -120,6 +120,7 @@ class Decor:
         if i<0:return 'Compre um terreno primeiro.',0
         l=self.w.data['lots'][i]
         if p['car']>=0 or p['level'] or p['shift'] or p['evict'] or p['down']>0 or p['busy']>0 or p['scene']:return 'Agora não.',0
+        if self.w.estate.resident(i)!=name:return 'A casa está alugada.',0
         if l['style']==TOWER:return 'O prédio usa a planta clássica.',0
         inside=l['step']>=5 and self.w.life.home(p)==i
         if not inside and math.hypot(p['x']-LOTS[i][0],p['z']-LOTS[i][1]-3)>4:return 'Volte para perto do seu terreno.',0
@@ -179,7 +180,7 @@ class Decor:
     def act(self,name,p,u,i,what):
         """Answers the rows of this file, or None when the action belongs to somebody else."""
         lot=self.w.data['lots'][i]
-        if lot['owner']!=name or p['level']:return None
+        if lot['owner']!=name or p['level'] or self.w.estate.resident(i)!=name:return None
         f=p['fit']
         if what=='largar_movel':
             p['fit']=None

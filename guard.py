@@ -78,9 +78,9 @@ class Guard:
     # ----------------------------------------------------------------- reports
     def open(self):return [r for r in self.reports if not r['done']]
 
-    def report(self,by,who,why):
+    def report(self,by,who,why,log=None):
         u=self.w.data['accounts'][by]
-        log=[[by if mine else who,text] for mine,text in u['chats'].get(who,dict(log=[]))['log'][-10:]]
+        if log is None:log=[[by if mine else who,text] for mine,text in u['chats'].get(who,dict(log=[]))['log'][-10:]]
         if who not in u['blocked']:u['blocked'].append(who)
         now=time.time()
         old=next((r for r in self.open() if r['by']==by and r['who']==who),None)

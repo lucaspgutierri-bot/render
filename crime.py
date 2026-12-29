@@ -218,9 +218,10 @@ class Crime:
         if what in ('furadeira','parceiro'):return self.w.heist.shop(name,what)
         if what=='sacar':return self.w.holdup.draw(name)
         if what=='campainha':
-            self.tell(self.w.data['lots'][i]['owner'],f'{name} tocou a campainha.')
+            self.tell(self.w.estate.resident(i),f'{name} tocou a campainha.')
             return 'Você tocou a campainha.'
         if p['carry']:return 'Devolva os materiais primeiro.'
+        low=p['gesture']=='agachar'      # whoever comes crouched makes less noise
         key=(what,i,p['level'])
         if self.robbed.get(key,-1)>now:return {'npc':'Essa pessoa já está de olho em você.','porta':''}.get(where,'Não sobrou nada de valor aqui por enquanto.')
         def gain(cash):
@@ -232,7 +233,7 @@ class Crime:
             seen=[0.0]
             def watch(n,dt):
                 if not self.w.holdup.back(i):seen[0]+=dt
-                if seen[0]<.5:return ''
+                if seen[0]<(.95 if low else .5):return ''
                 self.raise_heat(n,1)
                 self.blame(u,('shop',i),20)
                 case('furto','loja')
@@ -254,7 +255,7 @@ class Crime:
                 return self.noticed(n,w,case)
             def done(n):
                 self.robbed[key]=now+1500
-                if self.random.random()<.15:return self.noticed(n,w,case)
+                if self.random.random()<(.05 if low else .15):return self.noticed(n,w,case)
                 cash=self.random.randint(24,80)
                 gain(cash)
                 w.hold=0
@@ -263,16 +264,20 @@ class Crime:
         lot=self.w.data['lots'][i]
         if what=='arrombar':
             def watch(n,dt):
-                if self.watched(n,12) and self.random.random()<dt*.09:
+                if self.watched(n,7 if low else 12) and self.random.random()<dt*.09:
                     self.raise_heat(n,1)
                     return 'Alguém na rua viu você e chamou a polícia!'
                 return ''
             def done(n):
                 lot['locked']=False
                 lot['open'][0]|=1
-                self.tell(lot['owner'],'Arrombaram a porta da sua casa!')
+                self.tell(self.w.estate.resident(i),'Arrombaram a porta da sua casa!')
                 case('arrombamento','casa',lot['owner'])
-                if self.random.random()>.3:return 'A fechadura cedeu sem barulho.'
+                bark=self.w.pets.alarm(i,p['x'],p['z'])
+                if bark:
+                    self.raise_heat(n,1)
+                    return bark
+                if self.w.weather.out or self.random.random()>.3:return 'A fechadura cedeu sem barulho.'
                 self.w.mobility.emit('alarm',p['x'],p['z'],1)
                 self.raise_heat(n,1)
                 return 'A porta abriu, mas o alarme tocou!'

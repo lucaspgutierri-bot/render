@@ -71,13 +71,13 @@ class Drivers:
         if i>=0:
             d=self.out[i]
             if d.kind=='batida':
-                price=self.cost(i)
+                price=0 if self.w.motor.insured(name) else self.cost(i)
                 if u['cash']<price:return f'Faltam {price-u["cash"]} EC para o conserto.'
                 u['cash']-=price
                 self.cars()[i].heal()
                 self.leave(d,'Tá certo. Assim a gente se entende.')
                 self.w.save()
-                return f'Conserto pago • -{price} EC'
+                return f'Conserto pago • -{price} EC' if price else 'O seguro pagou o conserto.'
             self.leave(d,'Tudo bem. Mas presta mais atenção.')
             p.update(gesture='wave',duration=1.2)
             return 'Você pediu desculpas.'

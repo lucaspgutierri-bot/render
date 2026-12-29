@@ -2,7 +2,7 @@
 from bisect import bisect_left,bisect_right
 from operator import itemgetter
 from math import sin, cos, pi, tan, hypot, sqrt, ceil, atan2
-from plan import STREETS_X, STREETS_Z, STORES, LIGHTS, TREES, CENTRES, BENCHES, OBJECTS, LOTS, RIDES, QUAY, PAD, BAY, COAST, RISE
+from plan import STREETS_X, STREETS_Z, STORES, LIGHTS, TREES, CENTRES, BENCHES, OBJECTS, LOTS, RIDES, QUAY, PAD, BAY, COAST, RISE,BEACH,KIOSKS
 
 def clamp(x,low,high):
     return min(high,max(low,x))
@@ -98,17 +98,19 @@ REACH=5.0        # no vehicle reaches farther than this from its centre
 CAR=(HALF_W,HALF_L,2.65,4.85,22,-6,.575,12.2,4,'carro')
 SPECS=[CAR,(.42,1.05,1.45,7.4,27,-2,.62,13.0,2,'moto'),(1.25,4.7,5.6,2.9,16,-4,.7,8.5,9,'ônibus'),
     (1.15,3.0,3.6,3.7,17,-3.5,.55,2.6,4,'barco'),(1.3,4.4,0,6.5,26,-7,0,6.5,4,'helicóptero'),
-    (1.04,2.8,3.5,5.4,25,-5,.56,11.4,4,'ambulância'),CAR[:4]+(29,)+CAR[5:9]+('viatura',)]
-MOTO,BUS,BOAT,HELI,AMBULANCE,SQUAD=1,2,3,4,5,6
+    (1.04,2.8,3.5,5.4,25,-5,.56,11.4,4,'ambulância'),CAR[:4]+(29,)+CAR[5:9]+('viatura',),(.3,.9,1.1,3.4,8.6,-1.4,.7,9.0,1,'bicicleta')]
+MOTO,BUS,BOAT,HELI,AMBULANCE,SQUAD,BIKE=1,2,3,4,5,6,7
 SKY=60.0         # highest a helicopter goes
 HIGH=2.5         # above this nothing on the street touches it
 DECKS=[Box(QUAY[0],(QUAY[1]+QUAY[2])/2,0,QUAY[3],(QUAY[2]-QUAY[1])/2),Box(PAD[0],PAD[1],0,PAD[2],PAD[2])]
 SHORE=Box((COAST[0]+COAST[2])/2,(COAST[1]+COAST[3])/2,0,(COAST[2]-COAST[0])/2,(COAST[3]-COAST[1])/2)
-ROOFS=[(Box(x,z+.25,0,6.42,5.33),5.6+(floors-1)*3.16) for x,z,_,floors in STORES]
+ROOFS=[(Box(x,z+.25,0,6.42,5.33),5.6+(floors-1)*3.16) for x,z,_,floors in STORES]+[(Box(x,z,0,2.75,2.25),3.95) for x,z in KIOSKS]
+# Boats keep out of the bathing area.
+SWIM=Box((BEACH[0]+BEACH[2])/2,(BEACH[1]+BEACH[3])/2+.5,0,(BEACH[2]-BEACH[0])/2+1,(BEACH[3]-BEACH[1])/2+.5)
 
 def ashore(b):
     """A boat hits the coast, the quay or the foot of the mountains."""
-    return hypot(b.x-BAY[0],b.z-BAY[1])+b.l>BAY[2] or b.overlaps(SHORE) or any(b.overlaps(d) for d in DECKS)
+    return hypot(b.x-BAY[0],b.z-BAY[1])+b.l>BAY[2] or b.overlaps(SHORE) or b.overlaps(SWIM) or any(b.overlaps(d) for d in DECKS)
 
 def below(b,lots):
     """Height of whatever is under a helicopter. The sea counts as one metre: nobody lands on it."""
@@ -172,7 +174,7 @@ class Body:
         """force is the closing speed in m/s."""
         if force<1.6 or self.wreck:return
         self.dent(x,z,force)
-        self.damage=min(WRECK,self.damage+1.05*max(0,force-1.6)**1.32)
+        self.damage=min(WRECK if getattr(self,'kind',0)!=BIKE else 40,self.damage+1.05*max(0,force-1.6)**1.32)
         if self.damage>=WRECK and not self.fire:self.fire=3.4
 
     def flags(self):
@@ -349,6 +351,8 @@ class DriveCar(Body):
         self.vy=0.0
         self.spin=0.0       # rotor, from 0 to 1
         self.impact=0
+        self.fuel=100.0     # tools/motor.py spends it
+        self.soak=self.stall=0.0    # fast in a flooded street, and seconds with the engine dead
         self.place(x,z,a)
 
     def place(self,x,z,a):
@@ -435,6 +439,7 @@ class DriveCar(Body):
         k=max(0,1-3.4*dt)
         self.push=[self.push[0]*k,self.push[1]*k]
 
+    def street(self):return min(min(abs(self.box.x-x) for x in STREETS_X),min(abs(self.box.z-z) for z in STREETS_Z))<4.2
     def drive(self,sim,p,scene,dt,expired):
         if self.kind==HELI:return self.fly(sim,p,scene,dt,expired)
         lots=scene.lots
@@ -442,6 +447,13 @@ class DriveCar(Body):
         x,gas,brake=p['move']
         if expired:x,gas,brake=0,0,True
         if self.fire:gas,brake=0,True
+        deep=sim.flood if self.kind in (0,MOTO,SQUAD) else 0
+        self.soak=max(0,self.soak+dt*(1 if deep>.6 and abs(self.speed)>6.5 and self.street() else -.5))
+        if self.soak>5:
+            self.soak,self.stall=0,4.0
+            p.update(msg='O motor afogou! Espere secar e vá mais devagar.',seq=p['seq']+1)
+        self.stall=max(0,self.stall-dt)
+        if self.fuel<=0 or self.stall:gas=0
         gas=-gas
         steer_limit=wheel/(1+abs(self.speed)*.055)
         self.steer=toward(self.steer,-x*steer_limit,dt*(2.2 if abs(x)<.1 else 1.65))
@@ -453,9 +465,10 @@ class DriveCar(Body):
         elif abs(gas)>.05:
             self.speed+=dt*gas*(stop*.68*grip if self.brake else force*power*(1-.15*sim.wet) if gas>0 else force*.76)
         else:self.speed=toward(self.speed,0,dt*(1.58+.008*self.speed**2))
-        road=min(min(abs(self.box.x-x) for x in STREETS_X),min(abs(self.box.z-z) for z in STREETS_Z))<4.2
+        road=self.street()
         self.speed=clamp(self.speed,back,top)
         if not road and self.kind!=BOAT and abs(self.speed)>13:self.speed=toward(self.speed,13 if self.speed>0 else back,dt*9)
+        if deep>.2 and road and abs(self.speed)>16-8*deep:self.speed=toward(self.speed,(16-8*deep)*(1 if self.speed>0 else -1),dt*13)
         steps=max(1,ceil(abs(self.speed)*dt/.17))
         for _ in range(steps):
             dist=self.speed*dt/steps
@@ -522,7 +535,7 @@ class DriveCar(Body):
             self.hurt(sim,force*(.8 if other else 1),x,z)
             sim.emit('crash',x,z,min(1,force/16))
             if force>5:sim.panic(x,z,9)
-            if self.kind==MOTO and force>7 and not p['god']:
+            if (self.kind==MOTO and force>7 or self.kind==BIKE and force>5) and not p['god']:
                 self.speed=0
                 sim.thrown.append((self,vx,vz))
             p['seq']+=1
@@ -700,6 +713,7 @@ class Scene:
 
 class Mobility:
     def __init__(self):
+        self.flood=0.0   # water in the streets, from weather.py
         self.wet=0.0     # road wetness of this tick, from weather.py
         self.fleet=[DriveCar(cx+offset,cz+10.54,pi/2) for cx,cz in CENTRES for offset in (-8.6,8.0)]
         self.fleet+=[DriveCar(x,z,a,k) for k,x,z,a in RIDES]
@@ -861,7 +875,7 @@ class Mobility:
             car.seat=''
             car.speed=car.steer=0
             car.brake=True
-            message='Afaste-se!' if car.fire else 'Carro estacionado.' if car.kind==0 else f"Você saiu {'da' if car.kind in (AMBULANCE,SQUAD) else 'do'} {car.spec[9]}." if car.kind!=MOTO else 'Moto estacionada.'
+            message='Afaste-se!' if car.fire else 'Carro estacionado.' if car.kind==0 else f"Você saiu {'da' if car.kind in (AMBULANCE,SQUAD,BIKE) else 'do'} {car.spec[9]}." if car.kind!=MOTO else 'Moto estacionada.'
         else:
             if name in car.riders:car.riders.remove(name)
             message='Você desceu.'
@@ -893,11 +907,12 @@ class Mobility:
         if not driver:
             world.crime.tell(car.seat,f'{name} entrou de passageiro.')
             return f'Você vai de passageiro com {car.seat}.'
-        return ('Boa viagem!','Segure firme!','Siga as marcas e pare nos pontos.','Boa navegação! E lança a linha.','Espaço sobe, C desce.','Dirija com cuidado: tem gente esperando.','Viatura em patrulha.' if p['cop']=='policia' else 'Você roubou uma viatura!')[car.kind]
+        return ('Boa viagem!','Segure firme!','Siga as marcas e pare nos pontos.','Boa navegação! E lança a linha.','Espaço sobe, C desce.','Dirija com cuidado: tem gente esperando.','Viatura em patrulha.' if p['cop']=='policia' else 'Você roubou uma viatura!','Pedale à vontade: não gasta nada.')[car.kind]
 
     def advance(self,world,dt,now):
         self.age+=dt
         self.wet=world.weather.now()[1]
+        self.flood=world.weather.flood
         self.events=[e for e in self.events if self.age-e[0]<2.5]
         seconds=world.data['seconds']
         for w in self.crowd:w.advance(self,world,seconds,dt)
