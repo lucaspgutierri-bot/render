@@ -139,7 +139,7 @@ class Town:
             if not life.pay(u,CLASS):return 'Saldo insuficiente.'
             p['tab']=''
             life.start(p,'aula',i,4,1+u['diploma'])
-            return 'Aula prática • acerte a faixa verde!'
+            return 'Aula começando. Responda às perguntas.'
         return ''
 
     # ------------------------------------------------------------------- bank

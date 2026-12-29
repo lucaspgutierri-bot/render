@@ -23,6 +23,7 @@ from service import Service
 from cinema import Cinema
 from admin import Admin
 from rides import Rides
+from street import Street
 from events import Events
 from firms import Firms
 from plots import Plots
@@ -56,7 +57,7 @@ from websockets.asyncio.server import serve
 DB = ROOT / 'local.json'
 WEB = ROOT.parent / 'web'
 STAGES = 5
-VERSION = 28      # snapshot format, the same in main.gd
+VERSION = 29      # snapshot format, the same in main.gd
 RATE = 1          # steps between snapshots; the public server uses 2
 
 def seal(key):
@@ -153,6 +154,7 @@ class World:
         self.cinema=Cinema(self)
         self.admin=Admin(self)
         self.rides=Rides(self)
+        self.street=Street(self)
         self.events=Events(self)
         self.firms=Firms(self)
         self.plots=Plots(self)
@@ -368,6 +370,7 @@ class World:
                 else:return 'Destino da entrega: '+STORES[u['order']][2]
                 self.save()
                 return msg
+            if self.street.prompt(name):return self.street.use(name)
             if any(near(bx,bz,1.8) for bx,bz in BENCHES):
                 p.update(energy=100,gesture='stretch',duration=2.1)
                 return 'Você descansou na praça. Fôlego completo.'
@@ -521,6 +524,7 @@ class World:
         if self.market.prompt(name,p):return self.market.prompt(name,p)
         if self.beach.first(p):return self.beach.first(p)[1]
         if self.weather.here(p):return f'Religar a energia • +{REPAIR} EC'
+        if self.street.prompt(name):return self.street.prompt(name)
         near=self.reach(p)
         if not near:return self.drivers.prompt(name,p)
         kind,i,k=near
@@ -638,7 +642,7 @@ class World:
     def common(self):
         """What everybody receives in full, whatever the distance."""
         m=self.mobility
-        return dict(version=VERSION,guards=self.hotel.guards(),weather=self.weather.snapshot(),town=self.town.snapshot(),chats=m.routine.snapshot(),
+        return dict(version=VERSION,bag=self.street.bag(),guards=self.hotel.guards(),weather=self.weather.snapshot(),town=self.town.snapshot(),chats=m.routine.snapshot(),
             scars=m.scars(),police=m.police(),medics=self.medic.wire(),signs=self.firms.signs(),drivers=self.drivers.wire()|self.market.wire(),events=[e[1] for e in m.events],seconds=round(self.data['seconds'],2))
 
     def watching(self,name):
@@ -648,7 +652,7 @@ class World:
 
     def shared(self):
         """What everybody sees, whole. Used by the tests; the delivery uses common() and rows()."""
-        return dict(version=VERSION,guards=self.hotel.guards(),weather=self.weather.snapshot(),town=self.town.snapshot(),signs=self.firms.signs(),drivers=self.drivers.wire()|self.market.wire(),medics=self.medic.wire(),pets={n:b.wire() for n,b in (self.pets.bodies|self.couple.wire()).items()},chats=self.mobility.routine.snapshot(),**self.mobility.snapshot(),
+        return dict(version=VERSION,bag=self.street.bag(),guards=self.hotel.guards(),weather=self.weather.snapshot(),town=self.town.snapshot(),signs=self.firms.signs(),drivers=self.drivers.wire()|self.market.wire(),medics=self.medic.wire(),pets={n:b.wire() for n,b in (self.pets.bodies|self.couple.wire()).items()},chats=self.mobility.routine.snapshot(),**self.mobility.snapshot(),
             people=[{k:p[k] for k in ('name','x','z','a','walk','carry','gesture','shirt','running','car','fall','level','armed','mask','dress','cuffs')}|dict(gesture='evicted' if p['evict'] else p['gesture'] or ('phone' if p['phone'] is not None else ''),down=round(p['down'],2),look=self.data['accounts'][p['name']]['look']) for p in self.online.values()],
             lots=self.data['lots'],seconds=self.data['seconds'])
 

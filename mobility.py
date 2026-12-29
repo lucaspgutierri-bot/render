@@ -920,6 +920,9 @@ class Mobility:
         if p['small'] and not car.seat and car.kind!=BIKE:return 'Você ainda não alcança os pedais. Vá de bicicleta ou de passageiro.'
         if hasattr(world,'market') and world.market.locked(name,car):return world.market.pick(name,car)
         driver=not car.seat
+        if driver and car.kind==BOAT and hasattr(world,'rides'):
+            why=world.rides.rent(name)
+            if why:return why
         if driver:car.seat=name
         else:car.riders.append(name)
         p.update(car=i,walk=False,running=False,x=car.box.x,z=car.box.z,a=car.a,move=(0,0,True),last=0,armed=False)

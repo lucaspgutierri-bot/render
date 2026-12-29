@@ -138,7 +138,7 @@ class Gigs:
         if g['kind']=='pericia':return self.w.justice.clue(name)
         if g['kind'] in ('ambulante','salva'):return self.w.beach.use(name)
         if g['kind']=='eletricista':
-            self.w.life.start(p,'poste',g['i'],2,self.w.life.level(u,'eletricista'))
+            self.w.life.start(p,'poste',g['i'],3,self.w.life.level(u,'eletricista'))
             return 'Conserte a fiação!'
         kind=g['kind']
         p.update(gesture=DOES.get(kind,'wave'),duration=1.2)

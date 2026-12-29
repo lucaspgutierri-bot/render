@@ -68,6 +68,9 @@ class Holdup:
             p['armed']=False
             return 'Arma guardada.'
         if not u['gun'] and not p['cop']:return 'Você não tem uma arma.'
+        if self.w.cinema.at(p):
+            self.w.crime.raise_heat(name,1)
+            return 'O policial da porta viu a arma e mandou guardar.'
         if p['car']>=0 or p['level'] or p['carry'] or p['shift'] or p['task'] or u['jail']>0:return 'Agora não.'
         p.update(armed=True,hands=False,phone=None,tab='',talk=-1)
         return 'Arma na mão. Aponte com a câmera.'

@@ -7,6 +7,7 @@ import math,random,time
 from plan import SUPPLY,LOTS,STORES,KINDS,ITEMS,FULL,HOUSE,SUITE,TOWER,PLANS,CAMS,COURT_AT,BANK,plan,spots
 from decor import REFORM
 import style
+from lessons import LESSONS
 
 NEEDS=['fome','sede','sono','higiene','diversao','social']
 DECAY=[.055,.07,.04,.04,.05,.04]        # points per connected second
@@ -102,7 +103,6 @@ WISHES=[('comer','Comer alguma coisa'),('trabalho','Trabalhar um turno em uma lo
         ('cozinhar','Cozinhar em casa'),('treino','Treinar na academia'),('dormir','Descansar em uma cama'),('amigo','Fazer uma amizade'),('roupa','Comprar uma roupa nova no Ateliê'),('visita','Receber um amigo em casa'),('rua','Fazer um trabalho na rua')]
 
 def bond(v):return next(t for n,t in BONDS if v>=n)
-def marker(t,speed):return abs((t*speed)%2-1)
 
 class Life:
     def __init__(self,world):
@@ -308,7 +308,7 @@ class Life:
     def act(self,name,what,at=None):
         p,u=self.w.online[name],self.w.data['accounts'][name]
         if p['shift']:
-            if what=='hit':return self.hit(name,at)
+            if what[:2]=='op' and what[2:].isdigit():return self.choose(name,int(what[2:]))
             if what=='parar':
                 p['shift']=None
                 return 'Atividade interrompida.'
@@ -544,7 +544,7 @@ class Life:
             if u['food']<1:return 'Faltam ingredientes. Compre no mercado.'
             u['food']-=1
             self.start(p,'receita',i,3,1)
-            return 'Acerte o ponto da receita!'
+            return 'Mãos à obra!'
         if k=='chuveiro':
             self.add(u,{HIGIENE:100})
             self.w.scenes.play(name,'banho')
@@ -650,23 +650,58 @@ class Life:
                 return
 
     # --------------------------------------------------------- timing game
+    # The three hands-on activities: cooking, a class and mending a post. s['rows'] are the choices on screen,
+    # s['right'] the one that moves on (never sent), s['pan'] what the pan shows: 0 raw, 1 ready, 2 burnt.
+    STEPS=['Desligar a chave','Trocar a peça','Religar a chave']
+
     def start(self,p,kind,i,rounds,level):
-        p['shift']=dict(kind=kind,i=i,rounds=rounds,round=0,score=0,last='',x=p['x'],z=p['z'],speed=.75+.07*level)
+        p['shift']=dict(kind=kind,i=i,rounds=rounds,round=0,score=0,last='',x=p['x'],z=p['z'],level=level,asked=[])
         self.next_round(p['shift'])
 
     def next_round(self,s):
-        s.update(t=0.0,zone=round(self.random.uniform(.18,.82),3),width=round(.24-.018*s['round'],3),speed=round(s['speed']+.09,3))
+        s.update(t=0.0,pan=-1,right=0,ready=0.0)
+        r=s['round']
+        if s['kind']=='receita':
+            ask,row=[('Os ingredientes estão na bancada.','Cortar os ingredientes'),('Tudo cortado.','Pôr a panela no fogo'),
+                ('Olhe a panela e tire na hora certa.','Tirar do fogo')][min(2,r)]
+            s.update(ask=ask,rows=[row])
+            if r>=2:s.update(pan=0,ready=self.random.uniform(3.0,6.0))
+        elif s['kind']=='poste':
+            rows=self.random.sample(self.STEPS,3)
+            s.update(ask=['O poste está com defeito. O que fazer primeiro?','Chave desligada. E agora?','Peça nova no lugar. Falta o quê?'][min(2,r)],
+                rows=rows,right=rows.index(self.STEPS[min(2,r)]))
+        else:
+            bank=LESSONS[min(len(LESSONS)-1,max(0,s['level']-1))]
+            k=self.random.choice([k for k in range(len(bank)) if k not in s['asked']])
+            s['asked'].append(k)
+            rows=self.random.sample(bank[k][1:],3)
+            s.update(ask=bank[k][0],rows=rows,right=rows.index(bank[k][1]))
 
-    def hit(self,name,at):
+    def choose(self,name,k):
         p=self.w.online[name]
         s=p['shift']
-        # The client reports when it saw the marker. Only recent times are accepted.
-        t=s['t']
-        if isinstance(at,(int,float)) and math.isfinite(at):t=max(s['t']-.35,min(s['t']+.12,at))
-        if s['t']<.25:return ''
-        gap=abs(marker(max(0,t),s['speed'])-s['zone'])
-        points=2 if gap<s['width']*.18 else 1 if gap<s['width']*.5+.01 else 0
-        return self.score(name,points)
+        # A key pressed for the step before does not answer the next one.
+        if s['t']<.6 or k>=len(s['rows']):return ''
+        if s['kind']=='receita':
+            p.update(gesture='mexer',duration=1.6)
+            if s['round']<2:return self.score(name,0,'')
+            return self.score(name,6 if s['pan']==1 else 0,['Cru','No ponto!','Queimou'][s['pan']])
+        if s['kind']=='poste':
+            if k!=s['right']:
+                if s['round']==0 and s['rows'][k]==self.STEPS[1]:
+                    # Touching a live wire: a fall, nothing worse. The post is still there to be mended.
+                    p.update(shift=None,down=2.5,v=[0.0,0.0],fall=p['a']+math.pi,gesture='',duration=0)
+                    return 'Choque! Desligue a chave antes de mexer nos fios.'
+                return 'Isso ainda não adianta. Pense na ordem.'
+            p.update(gesture='mexer',duration=1.6)
+            return self.score(name,2 if s['round']<2 else 0,'Certo!')
+        return self.score(name,2,'Certo!') if k==s['right'] else self.score(name,0,'Errou')
+
+    def cooking(self,name,p,s):
+        """The pan changes while it is watched, and waiting too long burns the food."""
+        if s['pan']>=0:
+            s['pan']=0 if s['t']<s['ready'] else 1 if s['t']<s['ready']+3 else 2
+        return s['t']>(s['ready']+9 if s['pan']>=0 else 60)
 
     def project(self,name):
         """A project written at the computer at home."""
@@ -680,11 +715,11 @@ class Life:
         left=PROJECTS-u['freela'][1]
         return f"Projeto entregue: +{pay} EC."+(f" Promoção: {TITLES[self.level(u,'programador')-1]}!" if self.level(u,'programador')>old else '')+(f' Restam {left} hoje.' if left else ' Era o último de hoje.')+self.wish(name,'trabalho')
 
-    def score(self,name,points):
+    def score(self,name,points,note=None):
         p,u=self.w.online[name],self.w.data['accounts'][name]
         s=p['shift']
         s['score']+=points
-        s['last']=['Errou','Bom!','Perfeito!'][points]
+        s['last']=note if note is not None else 'Certo!' if points else 'Errou'
         s['round']+=1
         if s['round']<s['rounds']:
             self.next_round(s)
@@ -695,7 +730,7 @@ class Life:
             text=self.w.gigs.done(name,14+5*s['score'])
         else:
             self.add(u,{FOME:30+s['score']*12,DIVERSAO:3*s['score']})
-            text=['Queimou um pouco, mas dá para comer.','Ficou saboroso!','Receita de chef!'][min(2,s['score']//2)]
+            text=['Ficou meio cru, mas dá para comer.' if s['pan']==0 else 'Queimou um pouco, mas dá para comer.','Ficou saboroso!','Receita de chef!'][min(2,s['score']//2)]
             who=self.w.mobility.routine.guest(s['i'])
             if who>=0:
                 u['friends'][str(who)]=min(100,u['friends'].get(str(who),0)+8)
@@ -741,14 +776,23 @@ class Life:
                 if p['down']>0 or p['car']>=0 or math.hypot(p['x']-s['x'],p['z']-s['z'])>1.6:
                     p['shift']=None
                     p.update(msg='Você saiu do posto e perdeu a atividade.',seq=p['seq']+1)
-                elif s['t']>9:
-                    text=self.score(name,0)
-                    if text:p.update(msg=text,seq=p['seq']+1)
+                elif s['kind']=='aula':
+                    if s['t']>25:
+                        text=self.score(name,0,'Tempo!')
+                        if text:p.update(msg=text,seq=p['seq']+1)
+                elif s['kind']=='receita':
+                    if self.cooking(name,p,s):
+                        text=self.score(name,0,'Queimou') if s['pan']>=0 else ''
+                        if s['pan']<0:p['shift']=None
+                        if text:p.update(msg=text,seq=p['seq']+1)
+                elif s['t']>45:
+                    p['shift']=None
+                    p.update(msg='Você deixou o conserto para depois.',seq=p['seq']+1)
 
     def snapshot(self,name):
         p,u=self.w.online[name],self.w.data['accounts'][name]
         s=p['shift']
         return dict(fit=self.w.decor.snapshot(name),needs=[round(n) for n in u['needs']],mood=round(self.mood(u)),menu=self.menu(name),
-            shift={k:s[k] for k in ('kind','rounds','round','score','last','t','zone','width','speed')} if s else None,
+            shift={k:s[k] for k in ('kind','rounds','round','score','last','ask','rows','pan')} if s else None,
             sick=u['sick'],wish=WISHES[u['wish']%len(WISHES)][1],done=u['done'],level=1+sum(u['jobs'].values())//60,food=u['food'],
             asleep=p['busy']>0,fresh=not u['styled'],fixed=u['fixed'],closet=u['closet'],talk=p['talk'],said=p['said'])

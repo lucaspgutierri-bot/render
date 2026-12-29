@@ -14,12 +14,37 @@ FISH=[('uma sardinha',12,30),('uma tainha',28,26),('um robalo',45,18),('uma lula
 
 SHOAL,SHOAL_GAP=4,40.0          # fish in each place and how far the next shoal is
 
+FEE,DEPOSIT,TIME=15,30,240
+
 class Rides:
     def __init__(self,world):
         self.w=world
         self.random=random.Random()
 
-    def enter(self,p):p.update(line=None,hook=0.0,tickets=set())
+    def enter(self,p):p.update(line=None,hook=0.0,tickets=set(),rent=None)
+
+    # The boats of the Marina are rented: a fee, a deposit that comes back when the boat is left in time.
+    def rent(self,name):
+        """Charges for a boat before boarding it at the wheel. Returns why not, or ''."""
+        p,u=self.w.online[name],self.w.data['accounts'][name]
+        if u['cash']<FEE+DEPOSIT:return f'Alugar o barco custa {FEE} EC mais {DEPOSIT} EC de caução.'
+        u['cash']-=FEE+DEPOSIT
+        p['rent']=float(TIME)
+        return ''
+
+    def rented(self,name,p,car,dt):
+        if p['rent'] is None:return
+        if not car or car.kind!=BOAT:
+            if p['rent']>0:
+                self.w.data['accounts'][name]['cash']+=DEPOSIT
+                self.w.crime.tell(name,f'Barco devolvido no prazo. Caução de {DEPOSIT} EC de volta.')
+            p['rent']=None
+            self.w.save()
+            return
+        before=p['rent']
+        p['rent']-=dt
+        if before>30>=p['rent']:self.w.crime.tell(name,'Faltam 30 s do aluguel. Volte ao píer para receber a caução.')
+        elif before>0>=p['rent']:self.w.crime.tell(name,'O aluguel venceu: a caução fica com a Marina.')
 
     def vehicle(self,name):
         p=self.w.online[name]
@@ -39,6 +64,7 @@ class Rides:
     def advance(self,dt):
         for name,p in list(self.w.online.items()):
             car=self.vehicle(name)
+            self.rented(name,p,car,dt)
             if p['hook']>0:self.wait(name,p,car,dt)
             if car and car.kind==BUS and car.seat==name and not car.fire and not car.wreck:self.drive(name,p,car,dt)
             elif car and car.kind==TRUCK and car.seat==name and not car.fire and not car.wreck:self.haul(name,p,car,dt)
