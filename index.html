@@ -1,0 +1,476 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+	<head><script>window.ECO_ONLINE="wss://ecocoin-life-2-h6ry.onrender.com";window.ECO_GOOGLE="";</script><script src="solo/porta.js"></script><script src="solo/conta.js"></script>
+		<meta charset="utf-8">
+		<meta name="viewport" content="width=device-width, user-scalable=no, initial-scale=1.0">
+		<title>EcoCoin Life 2</title>
+		<style>
+html, body, #canvas {
+	margin: 0;
+	padding: 0;
+	border: 0;
+}
+
+body {
+	color: white;
+	background-color: black;
+	overflow: hidden;
+	touch-action: none;
+}
+
+#canvas {
+	display: block;
+}
+
+#canvas:focus {
+	outline: none;
+}
+
+#status {
+	position: absolute;
+	inset: 0;
+	display: flex;
+	flex-direction: column;
+	justify-content: center;
+	align-items: center;
+	visibility: hidden;
+	overflow: hidden;
+	background: #16242e;
+	font-family: 'Segoe UI', system-ui, Roboto, 'Noto Sans', Arial, sans-serif;
+	transition: opacity .6s;
+}
+
+/* deploy/capa.jpg, a picture of the city taken by tools/shot_cover.gd */
+#status-cover {
+	position: absolute;
+	inset: 0;
+	width: 100%;
+	height: 100%;
+	object-fit: cover;
+	object-position: 58% 50%;
+}
+
+#status::after {
+	content: '';
+	position: absolute;
+	inset: 0;
+	background: linear-gradient(to bottom, rgba(8, 20, 32, .42), rgba(8, 20, 32, 0) 42%, rgba(8, 20, 32, 0) 62%, rgba(8, 20, 32, .82));
+}
+
+#status h1 {
+	position: absolute;
+	z-index: 1;
+	top: 9vh;
+	left: 6vw;
+	margin: 0;
+	color: #fff;
+	font-size: clamp(38px, 7.2vw, 104px);
+	font-weight: 800;
+	line-height: 1;
+	letter-spacing: -.03em;
+	text-shadow: 0 2px 24px rgba(4, 16, 30, .45);
+}
+
+#status h1 small {
+	display: block;
+	margin-top: .5em;
+	font-size: .27em;
+	font-weight: 500;
+	letter-spacing: .01em;
+}
+
+#status-progress, #status-notice {
+	display: none;
+}
+
+#status-progress {
+	position: absolute;
+	z-index: 1;
+	left: 6vw;
+	bottom: 7vh;
+	width: 88vw;
+	height: 6px;
+	border: 0;
+	border-radius: 3px;
+	overflow: hidden;
+	appearance: none;
+	background: rgba(255, 255, 255, .28);
+	accent-color: #ffd23f;
+}
+
+#status-progress::-webkit-progress-bar {
+	background: transparent;
+}
+
+#status-progress::-webkit-progress-value {
+	background: #ffd23f;
+	border-radius: 3px;
+}
+
+#status-progress::-moz-progress-bar {
+	background: #ffd23f;
+}
+
+#status-notice {
+	background-color: #5b3943;
+	border-radius: 0.5rem;
+	border: 1px solid #9b3943;
+	color: #e0e0e0;
+	font-family: 'Noto Sans', 'Droid Sans', Arial, sans-serif;
+	line-height: 1.3;
+	margin: 0 2rem;
+	overflow: hidden;
+	padding: 1rem;
+	text-align: center;
+	z-index: 1;
+}
+#status-note {
+	position: absolute;
+	z-index: 1;
+	left: 6vw;
+	right: 6vw;
+	bottom: calc(7vh + 18px);
+	color: #fff;
+	font-size: 17px;
+}
+		</style>
+		
+	</head>
+	<body>
+		<canvas id="canvas">
+			Seu navegador não consegue mostrar o jogo.
+		</canvas>
+
+		<noscript>
+			Ative o JavaScript no navegador para jogar.
+		</noscript>
+
+		<div id="status">
+			<img id="status-cover" src="capa.jpg" alt="" fetchpriority="high">
+			<h1>EcoCoin Life 2<small>Porto Aurora</small></h1>
+			<progress id="status-progress"></progress>
+			<div id="status-notice"></div>
+			<div id="status-note"></div>
+		</div>
+
+		<script src="index.js"></script>
+		<script>
+// Direct3D takes up to 3 s per lit shader, so a first visit used to freeze for minutes.
+// 1. Godot always builds a generic variant (inline tonemapping) of every material. It is only used
+//    without post-processing, which this game always has on, so an empty program replaces it.
+// 2. The remaining programs (shaders.json, recorded by tools/test_web.py --record) are compiled in
+//    parallel in the game's own context while the engine downloads.
+// 3. When the engine links one of them it receives the finished program (ready) instead of a second
+//    compilation. The browser cache is too small to keep them all.
+const GENERIC = '#version 300 es\n#define DISABLE_REFLECTION_PROBE\n#define USE_RADIANCE_MAP\n#define BASE_PASS\n#define APPLY_TONEMAPPING\n';
+const HEAD = '#version 300 es\n#define GENERIC_VARIANT\nprecision highp float;\n';
+const STUB_V = HEAD + 'void main() { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); }\n';
+const STUB_F = HEAD + 'layout(location = 0) out vec4 frag_color;\nvoid main() { frag_color = vec4(1.0, 0.0, 1.0, 1.0); }\n';
+// The attributes Godot asks for. The first request for a canvas decides them.
+const CONTEXT = { alpha: false, depth: true, stencil: false, antialias: false, premultipliedAlpha: true, preserveDrawingBuffer: false, powerPreference: 'high-performance', failIfMajorPerformanceCaveat: false };
+const plain = {};
+const known = new Set();	// sources that are in shaders.json
+const used = new Set();	// pairs the engine already linked
+const ready = new Map();	// vertex + fragment (+ feedback) -> program waiting for the engine
+window.shaderStats = { reused: 0, compiled: 0 };
+// Voices of the residents, read by the browser itself. Returns false without a Portuguese voice.
+window.ECO_VOZ = {
+	list: null,
+	last: 0,
+	fala(text, woman, volume, k) {
+		const s = window.speechSynthesis;
+		if (!s) return false;
+		if (!this.list || !this.list.length) this.list = s.getVoices().filter((v) => v.lang.replace('_', '-').toLowerCase().startsWith('pt'));
+		if (!this.list.length) return false;
+		// One person at a time, except when the queue is short.
+		if (s.pending || (s.speaking && performance.now() - this.last < 1600)) return true;
+		this.last = performance.now();
+		const female = /maria|francisca|luciana|helo|fernanda|joana|leila|thalita|google|female|femin/i;
+		const same = this.list.filter((v) => female.test(v.name) === Boolean(woman));
+		const from = same.length ? same : this.list;
+		const u = new SpeechSynthesisUtterance(String(text));
+		u.voice = from[k % from.length];
+		u.lang = u.voice.lang;
+		u.volume = Math.max(0, Math.min(1, volume));
+		u.pitch = (woman ? 1.15 : same.length ? 0.85 : 0.6) + (k % 4) * 0.07;
+		u.rate = 1.08;
+		s.speak(u);
+		return true;
+	},
+};
+const pairKey = (v, f, t) => `${v}\u0000${f}\u0000${t ? JSON.stringify(t) : ''}`;
+{
+	const proto = WebGL2RenderingContext.prototype;
+	const kinds = new WeakMap();	// shader -> type, asking the driver would wait for its queue
+	const sources = new WeakMap();	// shader -> source
+	const skipped = new WeakSet();	// shaders not compiled yet, their program should be ready
+	const parts = new WeakMap();	// program -> what was attached to it
+	const real = new WeakMap();	// program the engine holds -> finished program
+	const wrap = (name, make) => {
+		plain[name] = proto[name];
+		proto[name] = make(plain[name]);
+	};
+	wrap('createShader', (call) => function (kind) {
+		const shader = call.call(this, kind);
+		if (shader) kinds.set(shader, kind);
+		return shader;
+	});
+	wrap('shaderSource', (call) => function (shader, code) {
+		if (code.startsWith(GENERIC)) {
+			code = kinds.get(shader) === this.VERTEX_SHADER ? STUB_V : STUB_F;
+		}
+		sources.set(shader, code);
+		return call.call(this, shader, code);
+	});
+	wrap('compileShader', (call) => function (shader) {
+		if (known.has(sources.get(shader))) {
+			skipped.add(shader);
+			return undefined;
+		}
+		return call.call(this, shader);
+	});
+	wrap('getShaderParameter', (call) => function (shader, name) {
+		return name === this.COMPILE_STATUS && skipped.has(shader) ? true : call.call(this, shader, name);
+	});
+	wrap('attachShader', (call) => function (program, shader) {
+		const list = parts.get(program) || { shaders: [] };
+		list.shaders.push(shader);
+		parts.set(program, list);
+		return call.call(this, program, shader);
+	});
+	wrap('transformFeedbackVaryings', (call) => function (program, names, mode) {
+		const list = parts.get(program) || { shaders: [] };
+		list.feedback = [Array.from(names), mode];
+		parts.set(program, list);
+		return call.call(this, program, names, mode);
+	});
+	wrap('linkProgram', (call) => function (program) {
+		const list = parts.get(program);
+		if (list && list.shaders.length === 2) {
+			// Godot attaches the fragment shader first.
+			const vertexFirst = kinds.get(list.shaders[0]) === this.VERTEX_SHADER;
+			const [v, f] = (vertexFirst ? list.shaders : [list.shaders[1], list.shaders[0]]).map((s) => sources.get(s));
+			const key = pairKey(v, f, list.feedback);
+			const done = ready.get(key);
+			used.add(key);
+			if (done) {
+				ready.delete(key);
+				if (plain.getProgramParameter.call(this, done, this.LINK_STATUS)) {
+					real.set(program, done);
+					window.shaderStats.reused++;
+					return undefined;
+				}
+			}
+			list.shaders.forEach((s) => {
+				if (skipped.delete(s)) plain.compileShader.call(this, s);
+			});
+			if (!v.startsWith(HEAD)) window.shaderStats.compiled++;
+		}
+		return call.call(this, program);
+	});
+	['useProgram', 'getProgramParameter', 'getProgramInfoLog', 'getActiveAttrib', 'getActiveUniform', 'getActiveUniformBlockName',
+		'getActiveUniformBlockParameter', 'getActiveUniforms', 'getAttribLocation', 'getFragDataLocation', 'getUniform',
+		'getUniformBlockIndex', 'getUniformIndices', 'getUniformLocation', 'uniformBlockBinding', 'validateProgram'].forEach((name) => {
+		wrap(name, (call) => function (program, ...rest) {
+			return call.call(this, (program && real.get(program)) || program, ...rest);
+		});
+	});
+	wrap('deleteProgram', (call) => function (program) {
+		const done = program && real.get(program);
+		if (done) {
+			real.delete(program);
+			call.call(this, done);
+		}
+		return call.call(this, program);
+	});
+}
+// Resolves when the programs of the menu are done. Returns a function that prepares the others.
+async function warmShaders(progress) {
+	const nothing = () => {};
+	try {
+		const reply = await fetch('shaders.json');
+		if (!reply.ok) return nothing;
+		const pack = await reply.json();
+		const text = pack.codes.map((ids) => ids.map((i) => pack.lines[i]).join('\n'));
+		const gl = document.getElementById('canvas').getContext('webgl2', CONTEXT);
+		const parallel = gl && gl.getExtension('KHR_parallel_shader_compile');
+		if (!parallel) return nothing;
+		gl.getSupportedExtensions().forEach((name) => {
+			if (!/lose_context|debug/.test(name)) gl.getExtension(name);
+		});
+		const shader = (kind, id) => {
+			const s = plain.createShader.call(gl, kind);
+			plain.shaderSource.call(gl, s, text[id]);
+			plain.compileShader.call(gl, s);
+			return s;
+		};
+		const build = (row) => {
+			const p = gl.createProgram();
+			const both = [shader(gl.VERTEX_SHADER, row.v), shader(gl.FRAGMENT_SHADER, row.f)];
+			both.forEach((s) => plain.attachShader.call(gl, p, s));
+			if (row.t) plain.transformFeedbackVaryings.call(gl, p, row.t[0], row.t[1]);
+			plain.linkProgram.call(gl, p);
+			both.forEach((s) => gl.deleteShader(s));
+			ready.set(keyOf(row), p);
+			return p;
+		};
+		const keyOf = (row) => pairKey(text[row.v], text[row.f], row.t);
+		const working = (p) => !gl.isContextLost() && plain.getProgramParameter.call(gl, p, parallel.COMPLETION_STATUS_KHR) === false;
+		const pause = (ms) => new Promise((done) => setTimeout(done, ms));
+		text.forEach((code) => known.add(code));
+		// s marks what the engine links before the menu appears.
+		const first = pack.programs.filter((row) => row.s);
+		const limit = performance.now() + 90000;
+		let left = first.map(build);
+		while (left.length && performance.now() < limit) {
+			left = left.filter(working);
+			progress(1 - left.length / first.length);
+			await pause(40);
+		}
+		return async () => {
+			// One at a time and with rests: each one keeps up to three cores busy, and the
+			// city (solo/cidade.js) needs one. A program the game needs before its turn is
+			// simply compiled by linkProgram.
+			for (const row of pack.programs) {
+				if (row.s || used.has(keyOf(row))) continue;
+				const began = performance.now();
+				const p = build(row);
+				do await pause(30); while (working(p));
+				await pause(Math.min(1500, performance.now() - began));
+			}
+		};
+	} catch (err) {
+		console.warn('Shader warm-up skipped:', err);
+		return nothing;
+	}
+}
+const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":46914656,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+const GODOT_THREADS_ENABLED = false;
+
+(function () {
+	const statusOverlay = document.getElementById('status');
+	const statusProgress = document.getElementById('status-progress');
+	const statusNotice = document.getElementById('status-notice');
+
+	let initializing = true;
+	let statusMode = '';
+
+	function setStatusMode(mode) {
+		if (statusMode === mode || !initializing) {
+			return;
+		}
+		if (mode === 'hidden') {
+			// The picture fades into the game.
+			statusOverlay.style.pointerEvents = 'none';
+			statusOverlay.style.opacity = '0';
+			setTimeout(() => statusOverlay.remove(), 650);
+			initializing = false;
+			return;
+		}
+		statusOverlay.style.visibility = 'visible';
+		statusProgress.style.display = mode === 'progress' ? 'block' : 'none';
+		statusNotice.style.display = mode === 'notice' ? 'block' : 'none';
+		statusMode = mode;
+	}
+
+	function setStatusNotice(text) {
+		while (statusNotice.lastChild) {
+			statusNotice.removeChild(statusNotice.lastChild);
+		}
+		const lines = text.split('\n');
+		lines.forEach((line) => {
+			statusNotice.appendChild(document.createTextNode(line));
+			statusNotice.appendChild(document.createElement('br'));
+		});
+	}
+
+	function displayFailureNotice(err) {
+		console.error(err);
+		if (err instanceof Error) {
+			setStatusNotice(err.message);
+		} else if (typeof err === 'string') {
+			setStatusNotice(err);
+		} else {
+			setStatusNotice('Algo deu errado ao abrir o jogo. Recarregue a página.');
+		}
+		setStatusMode('notice');
+		initializing = false;
+	}
+
+	const missing = Engine.getMissingFeatures({
+		threads: GODOT_THREADS_ENABLED,
+	});
+
+	if (missing.length !== 0) {
+		if (GODOT_CONFIG['serviceWorker'] && GODOT_CONFIG['ensureCrossOriginIsolationHeaders'] && 'serviceWorker' in navigator) {
+			let serviceWorkerRegistrationPromise;
+			try {
+				serviceWorkerRegistrationPromise = navigator.serviceWorker.getRegistration();
+			} catch (err) {
+				serviceWorkerRegistrationPromise = Promise.reject(new Error('Service worker registration failed.'));
+			}
+			// There's a chance that installing the service worker would fix the issue
+			Promise.race([
+				serviceWorkerRegistrationPromise.then((registration) => {
+					if (registration != null) {
+						return Promise.reject(new Error('Service worker already exists.'));
+					}
+					return registration;
+				}).then(() => engine.installServiceWorker()),
+				// For some reason, `getRegistration()` can stall
+				new Promise((resolve) => {
+					setTimeout(() => resolve(), 2000);
+				}),
+			]).then(() => {
+				// Reload if there was no error.
+				window.location.reload();
+			}).catch((err) => {
+				console.error('Error while registering service worker:', err);
+			});
+		} else {
+			// Display the message as usual
+			const missingMsg = 'Este navegador não consegue abrir o jogo. Atualize-o ou use outro. Falta:\n';
+			displayFailureNotice(missingMsg + missing.join('\n'));
+		}
+	} else {
+		setStatusMode('progress');
+		const note = document.getElementById('status-note');
+		note.textContent = 'Preparando os gráficos (a primeira vez demora mais)...';
+		// The engine and its data arrive while the graphics are compiled.
+		const share = { shaders: 0, files: 0 };
+		statusProgress.max = 1;
+		const show = () => {
+			statusProgress.value = (share.shaders + share.files) / 2;
+		};
+		const pack = GODOT_CONFIG['mainPack'] || `${GODOT_CONFIG['executable']}.pck`;
+		GODOT_CONFIG['onProgress'] = (current, total) => {
+			if (total > 0) share.files = current / total;
+			show();
+		};
+		const engine = new Engine(GODOT_CONFIG);
+		let prepareRest = null;
+		Promise.all([
+			engine.init(GODOT_CONFIG['executable']),
+			engine.preloadFile(pack, pack),
+			warmShaders((part) => {
+				share.shaders = part;
+				show();
+			}),
+		]).then(([, , rest]) => {
+			prepareRest = rest;
+			note.textContent = 'Carregando Porto Aurora...';
+			statusProgress.removeAttribute('value');
+			// Lets the browser paint the text before the engine takes over the page.
+			return new Promise((done) => requestAnimationFrame(() => setTimeout(done, 0)));
+		}).then(() => {
+			return engine.start({ 'args': ['--main-pack', pack] });
+		}).then(() => {
+			setStatusMode('hidden');
+			prepareRest();
+		}, displayFailureNotice);
+	}
+}());
+		</script>
+	</body>
+</html>
+
