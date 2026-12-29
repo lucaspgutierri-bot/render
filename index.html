@@ -196,7 +196,7 @@ const plain = {};
 const known = new Set();	// sources that are in shaders.json
 const used = new Set();	// pairs the engine already linked
 const ready = new Map();	// vertex + fragment (+ feedback) -> program waiting for the engine
-window.shaderStats = { reused: 0, compiled: 0 };
+window.shaderStats = { reused: 0, compiled: 0, unknown: 0 };
 // Voices of the residents, read by the browser itself. Returns false without a Portuguese voice.
 window.ECO_VOZ = {
 	list: null,
@@ -288,7 +288,10 @@ const pairKey = (v, f, t) => `${v}\u0000${f}\u0000${t ? JSON.stringify(t) : ''}`
 			list.shaders.forEach((s) => {
 				if (skipped.delete(s)) plain.compileShader.call(this, s);
 			});
-			if (!v.startsWith(HEAD)) window.shaderStats.compiled++;
+			if (!v.startsWith(HEAD)) {
+				window.shaderStats.compiled++;
+				if (!known.has(v) || !known.has(f)) window.shaderStats.unknown++;	// not recorded at all
+			}
 		}
 		return call.call(this, program);
 	});
@@ -374,7 +377,7 @@ async function warmShaders(progress) {
 		return nothing;
 	}
 }
-const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":56832300,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":56917492,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
 const GODOT_THREADS_ENABLED = false;
 
 (function () {
