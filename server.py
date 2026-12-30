@@ -25,6 +25,7 @@ from admin import Admin
 from rides import Rides
 from street import Street
 from farm import Farm
+from mount import Mount
 import vale
 from events import Events
 from firms import Firms
@@ -59,7 +60,7 @@ from websockets.asyncio.server import serve
 DB = ROOT / 'local.json'
 WEB = ROOT.parent / 'web'
 STAGES = 5
-VERSION = 31      # snapshot format, the same in main.gd
+VERSION = 32      # snapshot format, the same in main.gd
 RATE = 1          # steps between snapshots; the public server uses 2
 
 def seal(key):
@@ -159,6 +160,7 @@ class World:
         self.street=Street(self)
         self.valley=vale.Valley(self)
         self.farm=Farm(self)
+        self.mount=Mount(self)
         self.events=Events(self)
         self.firms=Firms(self)
         self.plots=Plots(self)
@@ -230,7 +232,7 @@ class World:
         self.online[name] = dict(name=name,x=user['x'],z=user['z'],a=0,walk=False,
             shirt=user['shirt'],gesture='',duration=0,running=False,car=-1,
             down=0,v=[0.0,0.0],fall=0,trace=(user['x'],user['z']),
-            carry=user['carry'],energy=100,level=0,move=(0,0,False),last=0,msg='',seq=0,key=seal(key),mod=mine)
+            carry=user['carry'],energy=100,level=0,climb=None,move=(0,0,False),last=0,msg='',seq=0,key=seal(key),mod=mine)
         self.life.enter(self.online[name])
         self.phone.enter(self.online[name])
         self.hotel.enter(self.online[name])
@@ -598,13 +600,13 @@ class World:
             p['duration']=max(0,p['duration']-dt)
             if p['duration']==0:p['gesture']=''
             if p['gesture'] in ('dancar','aplaudir','chao'):self.enjoy(name,p,dt,dx*dx+dz*dz>.01)
-            if p['gesture'] in ('build','sleep','deitado') or p['busy']>0 or p['scene'] or p['seat']>=0 or p['ice']>0:dx=dz=0
+            if p['gesture'] in ('build','sleep','deitado') or p['busy']>0 or p['scene'] or p['seat']>=0 or p['ice']>0 or p['climb'] is not None:dx=dz=0
             if time.monotonic()-p['last']>.45:dx=dz=0
             p['walk']=dx*dx+dz*dz>.01
             low=p['gesture']=='agachar'
             run=run and not low and p['walk'] and not p['carry'] and p['sacks']<3 and p['energy']>2 and not self.life.weak(name)
             p['running']=run
-            p['energy']=min(100,max(0,p['energy']+dt*(0 if p['quick'] else -15+self.data['accounts'][name]['fit']*.8 if run else 7)))
+            p['energy']=min(100,max(0,p['energy']+dt*(0 if p['quick'] or p['climb'] is not None else -15+self.data['accounts'][name]['fit']*.8 if run else 7)))
             speed=(2.7 if p['carry'] else 13 if run and p['quick'] else 6 if run else 1.9 if low else 3.8)*(1-.07*p['sacks'])*self.beach.pace(p,run)*self.wade(p)*(.5 if self.valley.swimming(p) else 1)*dt/max(1,math.hypot(dx,dz))
             nx,nz=p['x']+dx*speed,p['z']+dz*speed
             free=lambda x,z:not self.blocked(x,z,p['level']) and (p['level'] or not self.mobility.blocked(x,z))
@@ -617,7 +619,7 @@ class World:
         self.step(self.life.advance,dt)
         self.step(self.mobility.routine.advance,dt)
         self.step(self.crime.advance,dt)
-        for part in (self.scenes,self.prison,self.holdup,self.cases,self.service,self.cinema,self.rides,self.valley,self.farm,self.events,self.firms,self.plots,self.justice,self.medic,self.floors,self.cops,self.heist,self.beach,self.photos,self.pets,self.election,self.estate,self.stocks,self.family,self.motor,self.services,self.calls,self.market,self.couple,self.growing):self.step(part.advance,dt)
+        for part in (self.scenes,self.prison,self.holdup,self.cases,self.service,self.cinema,self.rides,self.valley,self.farm,self.mount,self.events,self.firms,self.plots,self.justice,self.medic,self.floors,self.cops,self.heist,self.beach,self.photos,self.pets,self.election,self.estate,self.stocks,self.family,self.motor,self.services,self.calls,self.market,self.couple,self.growing):self.step(part.advance,dt)
         self.step(self.gigs.advance,dt)
         self.step(self.town.advance,dt)
         self.step(self.phone.advance,dt)
@@ -647,7 +649,7 @@ class World:
     def common(self):
         """What everybody receives in full, whatever the distance."""
         m=self.mobility
-        return dict(version=VERSION,bag=self.street.bag(),guards=self.hotel.guards(),weather=self.weather.snapshot(),town=self.town.snapshot(),chats=m.routine.snapshot(),
+        return dict(version=VERSION,bag=self.street.bag(),mount=self.mount.snapshot(),guards=self.hotel.guards(),weather=self.weather.snapshot(),town=self.town.snapshot(),chats=m.routine.snapshot(),
             scars=m.scars(),police=m.police(),medics=self.medic.wire(),signs=self.firms.signs(),drivers=self.drivers.wire()|self.market.wire(),events=[e[1] for e in m.events],seconds=round(self.data['seconds'],2))
 
     def watching(self,name):
@@ -657,7 +659,7 @@ class World:
 
     def shared(self):
         """What everybody sees, whole. Used by the tests; the delivery uses common() and rows()."""
-        return dict(version=VERSION,bag=self.street.bag(),guards=self.hotel.guards(),weather=self.weather.snapshot(),town=self.town.snapshot(),signs=self.firms.signs(),drivers=self.drivers.wire()|self.market.wire(),medics=self.medic.wire(),pets={n:b.wire() for n,b in (self.pets.bodies|self.couple.wire()).items()},chats=self.mobility.routine.snapshot(),**self.mobility.snapshot(),
+        return dict(version=VERSION,bag=self.street.bag(),mount=self.mount.snapshot(),guards=self.hotel.guards(),weather=self.weather.snapshot(),town=self.town.snapshot(),signs=self.firms.signs(),drivers=self.drivers.wire()|self.market.wire(),medics=self.medic.wire(),pets={n:b.wire() for n,b in (self.pets.bodies|self.couple.wire()).items()},chats=self.mobility.routine.snapshot(),**self.mobility.snapshot(),
             people=[{k:p[k] for k in ('name','x','z','a','walk','carry','gesture','shirt','running','car','fall','level','armed','mask','dress','cuffs')}|dict(gesture='evicted' if p['evict'] else p['gesture'] or ('phone' if p['phone'] is not None else ''),down=round(p['down'],2),look=self.data['accounts'][p['name']]['look']) for p in self.online.values()],
             lots=self.data['lots'],seconds=self.data['seconds'])
 

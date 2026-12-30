@@ -2,11 +2,12 @@
 earns a day's pay. Nothing is slaughtered. game/farm.gd draws it; the places are in plan.py."""
 import math
 from plan import FARMS,STALL,FIELD,farm_spots
+from mount import FISH,TENT
 
 PRICE,BACK=1800,1200                  # to buy a farm, and what the stall pays to take it back
 # seed: name, price of the seed, seconds to grow, what the harvest sells for
 CROPS={'alface':('Alface',5,180,14),'milho':('Milho',10,360,30),'tomate':('Tomate',18,540,55),'abobora':('Abóbora',30,780,95)}
-GOODS={k:(v[0],v[3]) for k,v in CROPS.items()}|{'ovo':('Ovo',4),'leite':('Leite',12)}
+GOODS={k:(v[0],v[3]) for k,v in CROPS.items()}|{'ovo':('Ovo',4),'leite':('Leite',12)}|{k:(v[0],v[1]) for k,v in FISH.items()}
 HEN,COW,HENS,COWS=60,250,6,3
 HEN_FEED,COW_FEED,FED=1,5,600         # a meal for each animal, and how long it lasts
 LAY,MILK,HOLD=300,600,20
@@ -54,6 +55,7 @@ class Farm:
             title='Feira do Vale'
             for c,(label,seed,_,_) in CROPS.items():rows.append(['semente_'+c,'Semente de '+label.lower(),f"{seed} EC • tem {u.get('sementes',{}).get(c,0)}"])
             rows.append(['vender','Vender a colheita',f'{self.worth(u)} EC' if self.stock(u) else 'Nada para vender'])
+            if not u.get('barraca'):rows.append(['barraca','Comprar barraca',f'{TENT} EC'])
             i=self.own(name)
             if i>=0:
                 rows.append(['galinha','Comprar galinha',f"{HEN} EC • {self.farms[i]['hens']} de {HENS}"])
@@ -121,6 +123,10 @@ class Farm:
                 u['cash']+=total
                 stock.clear()
                 return f'A feira comprou tudo por {total} EC.'
+            if what=='barraca':
+                if not pay(u,TENT):return 'Saldo insuficiente.'
+                u['barraca']=True
+                return 'Barraca comprada. Monte no acampamento, perto do rio.'
             i=self.own(name)
             f=self.farms[i]
             if what=='devolver':

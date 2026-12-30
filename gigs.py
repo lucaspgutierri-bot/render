@@ -28,10 +28,11 @@ GIGS={
     'salva':('Salva-vidas','','Nade até quem pediu ajuda','pessoa'),
     'travessia':('Travessia a nado','','Contorne a boia',''),
     'estrelas':('Caça às estrelas','','Pegue a estrela','estrela'),
+    'guia':('Guia da montanha','','Leve o grupo até este ponto','pessoa'),
     'patrulha':('Policial','police','Verifique o local','cone'),
 }
 AREA={'carteiro':24.0}
-PAY={'gari':13,'mutirao':5,'fiscal':25,'carteiro':19,'patrulha':19,'jardineiro':14,'encanador':22,'panfletos':11,'entregador':20,'fotografo':18}
+PAY={'gari':13,'mutirao':5,'fiscal':25,'carteiro':19,'patrulha':19,'jardineiro':14,'encanador':22,'panfletos':11,'entregador':20,'fotografo':18,'guia':12}
 DOES={'gari':'build','mutirao':'build','jardineiro':'mexer','encanador':'mexer','fotografo':'foto'}
 # Something unexpected at one stop in four: text and what it is worth (0 to 2 times the stop); None adds a stop.
 SURPRISE={
