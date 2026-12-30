@@ -1,15 +1,17 @@
 """Public server: one port, limits per visitor and a save kept outside this computer.
 
-Used only when ECO_ONLINE=1 (Render). The city lives in memory. Every few minutes it is
-sent, compressed, to the page's own function on Vercel (deploy/pagina/api/cidade.js),
-because the free disk of Render is erased at each restart.
+Used only when ECO_ONLINE=1 (Render). There are two cities, with the same map and rules but
+their own residents: Porto Aurora and, at the address /monte, Monte Sereno. They live in
+memory. Every few minutes each is sent, compressed, to its own function on Vercel
+(deploy/pagina/api/cidade.js and cidade2.js), because the free disk of Render is erased at
+each restart.
 
 ECO_ORIGINS  pages allowed to connect, separated by commas
 ECO_STORE    address of the save function; empty keeps the city only in memory
 ECO_KEY      password shared with that function; it also hides the e-mails, so do not change it
 PORT         given by Render
 """
-import asyncio,gzip,json,logging,os,signal,time,traceback,urllib.error,urllib.request
+import asyncio,gzip,importlib.util,json,logging,os,signal,sys,time,traceback,urllib.error,urllib.request
 from collections import deque
 import account
 
@@ -19,7 +21,8 @@ NEW_PER_HOUR=5          # new accounts from one address
 MESSAGES=70             # per second; the game sends about 20
 BURST=700               # after a pause of the computer, what was waiting arrives together
 IDLE=20*60              # seconds without playing before the seat is freed
-SLOW_AFTER=800          # saves in the month before they become rarer
+SLOW_AFTER=500          # saves of a city in the month before they become rarer
+SECOND='/monte'         # where the second city answers; game/main.gd has the same
 
 class Refused(ValueError):pass
 
@@ -140,6 +143,16 @@ def health(connection,request):
     reply.headers['Access-Control-Allow-Origin']='*'
     return reply
 
+def twin(server):
+    """A second copy of the server module: its own city, players and messages."""
+    spec=importlib.util.spec_from_file_location('server_monte',server.__file__)
+    other=importlib.util.module_from_spec(spec)
+    sys.modules[spec.name]=other
+    spec.loader.exec_module(other)
+    other.TITLE='Monte Sereno'
+    other.neighbour,server.neighbour=server,other
+    return other
+
 async def main(server):
     from websockets.asyncio.server import serve
     key=os.environ.get('ECO_KEY','')
@@ -156,16 +169,24 @@ async def main(server):
         try:asyncio.get_running_loop().add_signal_handler(s,stop.set)
         except NotImplementedError:pass     # Windows, only in tests
     server.stop=stop
+    other=twin(server)
+    # The second save has an address of its own, so it can never be written over the first.
+    other.vault=Vault(store+'2' if store else '',key)
+    other.doors,other.world,other.RATE,other.stop=server.doors,None,2,stop
+    cities=(server,other)
+    async def route(ws):
+        path=ws.request.path if ws.request else ''
+        await (other if path.startswith(SECOND) else server).handle(ws)
     # Broken connections are routine on the internet and their details are not kept.
     logging.getLogger('websockets').setLevel(logging.CRITICAL)
-    async with serve(server.handle,'0.0.0.0' if os.environ.get('RENDER') else '127.0.0.1',int(os.environ.get('PORT','10000')),
+    async with serve(route,'0.0.0.0' if os.environ.get('RENDER') else '127.0.0.1',int(os.environ.get('PORT','10000')),
             origins=origins,max_size=4096,       # the token of Google has about 1200 characters
             max_queue=16,process_request=health):
         print('Porto Aurora online',flush=True)
-        jobs=[asyncio.create_task(server.loop()),asyncio.create_task(keep(server))]
+        jobs=[asyncio.create_task(job) for city in cities for job in (city.loop(),keep(city))]
         waiting=asyncio.create_task(stop.wait())
         await asyncio.wait(jobs+[waiting],return_when=asyncio.FIRST_COMPLETED)
-        await close(server)
+        await asyncio.gather(*(close(city) for city in cities))
         for j in jobs:j.cancel()
 
 opening=None

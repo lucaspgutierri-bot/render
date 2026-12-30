@@ -64,6 +64,8 @@ WEB = ROOT.parent / 'web'
 STAGES = 5
 VERSION = 34      # snapshot format, the same in main.gd
 RATE = 1          # steps between snapshots; the public server uses 2
+TITLE = ''        # name of the second city, written over the first one's in what is sent (online.py)
+neighbour = None  # the other city of the public server
 
 def seal(key):
     """Only this summary of the player's key is written in the save."""
@@ -899,7 +901,9 @@ def deliver(broadcast):
         old.update(new)
         old['seq']=p['seq']
         parts+=differences(every,old.setdefault('#',{}),*world.watching(name),(beat+n)%slow==0)
-        broadcast([peers[name]],'{'+','.join(parts)+'}')
+        message='{'+','.join(parts)+'}'
+        if TITLE:message=message.replace('Porto Aurora',TITLE)
+        broadcast([peers[name]],message)
     ready.clear()
 
 async def loop():
@@ -908,7 +912,8 @@ async def loop():
     turn=0
     while True:
         await asyncio.sleep(max(.001,due-time.perf_counter()))
-        if world is None:
+        # An empty city rests while the other one has people, to leave them the processor.
+        if world is None or (not world.online and neighbour and neighbour.world and neighbour.world.online):
             due=time.perf_counter()+.05
             continue
         # Fixed steps that follow the real clock. A busy computer catches up
