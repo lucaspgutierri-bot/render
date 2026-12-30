@@ -62,15 +62,15 @@ POLES[:]=[(x,z,r) for x,z,r in POLES if not (x>100 and abs(z-13)<6)]     # the r
 
 BUILT=[]          # commercial plots with something on them (plots.py)
 def solid(b,lots):
-    if b.x+b.rx>104:return vale.car(b)
+    if b.x+b.rx>104:return vale.car(b) or built(b)
     if b.x-b.rx < -154 or b.z-b.rz < -146 or b.z+b.rz>72:return True
     if any(b.overlaps(v) for v in STATIC):return True
     if any(b.touches(x,z,r) for x,z,r in POLES):return True
     for (x,z),l in zip(LOTS,lots):
         if l['step'] and b.overlaps(Box(x,z-2.1,0,4.46,4.56)):return True
-    for x,z in BUILT:
-        if abs(b.x-x)<12 and abs(b.z-z)<14 and b.overlaps(Box(x,z-2.1,0,4.46,4.56)):return True
-    return False
+    return built(b)
+def built(b):
+    return any(abs(b.x-x)<12 and abs(b.z-z)<14 and b.overlaps(Box(x,z-2.1,0,4.46,4.56)) for x,z in BUILT)
 
 def walking_paths():
     paths=[]

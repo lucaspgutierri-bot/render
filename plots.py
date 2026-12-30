@@ -12,6 +12,7 @@ from firms import PLOT
 from plan import PLOTS,LOTS
 
 LAND=1200
+VILLAGE_FROM=28                  # plots from this one on are in Vila do Rio
 # kind of goods (GOODS in life.py): name, price of the works
 TYPES={'cafe':('Café',900),'pizza':('Pizzaria',1300),'sorvete':('Sorveteria',1000),'market':('Mercadinho',1200),'barbearia':('Barbearia',1000),
        'books':('Livraria',900),'gym':('Academia',1500),'gallery':('Galeria de arte',1100),'garden':('Floricultura',900),'garage':('Oficina',1700)}
@@ -127,6 +128,8 @@ def arrange(text,kind):
 
 # Shops that already stand when the city begins, for sale: plot, kind, template, looks.
 FIRST=[(1,'pizza',0,2),(6,'sorvete',1,1),(9,'barbearia',2,0),(13,'cafe',0,1),(18,'books',1,2),(23,'market',2,0)]
+# The market, the café and the fuel station of the village, for sale too.
+VILLAGE_FIRST=[(31,'market',0,2),(32,'cafe',1,0),(39,'garage',2,1)]
 
 class Plots:
     def __init__(self,world):
@@ -139,6 +142,13 @@ class Plots:
                 text=draw.SHOP_TEMPLATES[k][1]
                 rows[i].update(kind=kind,style=style,step=STAGES,draw=text,set=arrange(text,kind))
         while len(rows)<len(PLOTS):rows.append(self.blank())
+        # A save from before the village gets its three shops on the plots that are still free.
+        if not world.data.get('village'):
+            for i,kind,k,style in VILLAGE_FIRST:
+                if rows[i]['owner'] or rows[i]['step']:continue
+                text=draw.SHOP_TEMPLATES[k][1]
+                rows[i].update(kind=kind,style=style,step=STAGES,draw=text,set=arrange(text,kind))
+            world.data['village']=True
         self.all=rows
         self.wall=0.0
         self.solids={}
@@ -149,7 +159,11 @@ class Plots:
     def at(self,j):return self.all[j-PLOT]
     def user(self,name):return self.w.data['accounts'][name]
     def tell(self,name,text):self.w.crime.tell(name,text)
-    def title(self,i):return TYPES[self.all[i]['kind']][0]+' da quadra %d'%(i//4+10)
+    def title(self,i):
+        kind=self.all[i]['kind']
+        if i>=VILLAGE_FROM:return ('Posto' if kind=='garage' else TYPES[kind][0])+' da Vila'
+        return TYPES[kind][0]+' da quadra %d'%(i//4+10)
+    def sign(self,i):return 'Posto' if i>=VILLAGE_FROM and self.all[i]['kind']=='garage' else TYPES[self.all[i]['kind']][0]
     def value(self,i):return LAND+TYPES[self.all[i]['kind']][1]+600
     def open_(self,i):return self.all[i]['step']>=STAGES
 
@@ -173,7 +187,7 @@ class Plots:
 
     def inside(self,p):
         """The shop where a player stands, or -1."""
-        if p['level'] or p['z']>60 or p['x']>110:return -1
+        if p['level']:return -1
         for i,l in enumerate(self.all):
             if l['step']>=STAGES and abs(p['x']-PLOTS[i][0])<draw.X1 and draw.Z0<p['z']-PLOTS[i][1]<draw.Z1:return i
         return -1
@@ -422,7 +436,7 @@ class Plots:
         """owner, name on the front, kind, step, style, crew at work, seconds to the implosion, rubble, has a plan"""
         l=self.all[i]
         f=self.w.firms.of(PLOT+i)
-        return [l['owner'],f['name'] if f else TYPES[l['kind']][0] if l['step']>=STAGES else '',l['kind'],l['step'],l['style'],int(l['busy']),math.ceil(l['boom']),int(l['dust']>0),int(bool(l['draw']))]
+        return [l['owner'],f['name'] if f else self.sign(i) if l['step']>=STAGES else '',l['kind'],l['step'],l['style'],int(l['busy']),math.ceil(l['boom']),int(l['dust']>0),int(bool(l['draw']))]
 
     def plan(self,i):
         l=self.all[i]

@@ -27,6 +27,7 @@ from street import Street
 from farm import Farm
 from mount import Mount
 from airfield import Airfield
+from village import Village
 import vale
 from events import Events
 from firms import Firms
@@ -61,7 +62,7 @@ from websockets.asyncio.server import serve
 DB = ROOT / 'local.json'
 WEB = ROOT.parent / 'web'
 STAGES = 5
-VERSION = 33      # snapshot format, the same in main.gd
+VERSION = 34      # snapshot format, the same in main.gd
 RATE = 1          # steps between snapshots; the public server uses 2
 
 def seal(key):
@@ -163,6 +164,7 @@ class World:
         self.farm=Farm(self)
         self.mount=Mount(self)
         self.airfield=Airfield(self)
+        self.village=Village(self)
         self.events=Events(self)
         self.firms=Firms(self)
         self.plots=Plots(self)
@@ -379,6 +381,7 @@ class World:
                 self.save()
                 return msg
             if self.street.prompt(name):return self.street.use(name)
+            if self.village.prompt(name):return self.village.use(name)
             if any(near(bx,bz,1.8) for bx,bz in BENCHES):
                 p.update(energy=100,gesture='stretch',duration=2.1)
                 return 'Você descansou na praça. Fôlego completo.'
@@ -528,11 +531,12 @@ class World:
         if self.service.here(p):return self.service.stop(self.service.shifts[p['work']],p['work'])[2]
         if p['level']>=SUITE:return self.floors.prompt(name,p)
         if self.gigs.here(p) and p['gig']['kind'] in ('ambulante','salva'):return self.beach.prompt(p)
-        if self.gigs.here(p):return {'jardineiro':'Regar as plantas','encanador':'Fechar o vazamento','panfletos':'Entregar o panfleto','entregador':'Entregar o pedido','fotografo':'Tirar a foto','gari':'Recolher o lixo','mutirao':'Recolher o lixo','fiscal':'Vistoriar','carteiro':'Entregar','eletricista':'Consertar','patrulha':'Verificar','pericia':'Procurar pistas','carga':'Entregar as caixas' if p['gig']['i'] else 'Pegar as caixas'}[p['gig']['kind']]
+        if self.gigs.here(p):return {'jardineiro':'Regar as plantas','encanador':'Fechar o vazamento','panfletos':'Entregar o panfleto','entregador':'Entregar o pedido','fotografo':'Tirar a foto','gari':'Recolher o lixo','mutirao':'Recolher o lixo','fiscal':'Vistoriar','carteiro':'Entregar','eletricista':'Consertar','patrulha':'Verificar','vila':'Entregar a encomenda','pericia':'Procurar pistas','carga':'Entregar as caixas' if p['gig']['i'] else 'Pegar as caixas'}[p['gig']['kind']]
         if self.market.prompt(name,p):return self.market.prompt(name,p)
         if self.beach.first(p):return self.beach.first(p)[1]
         if self.weather.here(p):return f'Religar a energia • +{REPAIR} EC'
         if self.street.prompt(name):return self.street.prompt(name)
+        if self.village.prompt(name):return self.village.prompt(name)
         near=self.reach(p)
         if not near:return self.drivers.prompt(name,p)
         kind,i,k=near
@@ -551,7 +555,7 @@ class World:
             i=min(range(len(LOTS)),key=lambda j:math.hypot(x-LOTS[j][0],z-LOTS[j][1]+2))
             return self.house(self.data['lots'][i],level,x-LOTS[i][0],z-LOTS[i][1])
         if x>EDGE:return self.prison.solid(x,z)
-        if x>=104:return vale.solid(x,z)
+        if x>=104:return vale.solid(x,z) or self.plots.solid(x,z)
         if z>71.5 and self.beach.solid(x,z) and not deck(x,z):return True
         if not (-154<x<104 and -146<z<72):return False if z>71.5 else not deck(x,z)
         if self.events.solid(x,z):return True
@@ -621,7 +625,7 @@ class World:
         self.step(self.life.advance,dt)
         self.step(self.mobility.routine.advance,dt)
         self.step(self.crime.advance,dt)
-        for part in (self.scenes,self.prison,self.holdup,self.cases,self.service,self.cinema,self.rides,self.valley,self.farm,self.mount,self.airfield,self.events,self.firms,self.plots,self.justice,self.medic,self.floors,self.cops,self.heist,self.beach,self.photos,self.pets,self.election,self.estate,self.stocks,self.family,self.motor,self.services,self.calls,self.market,self.couple,self.growing):self.step(part.advance,dt)
+        for part in (self.scenes,self.prison,self.holdup,self.cases,self.service,self.cinema,self.rides,self.valley,self.farm,self.mount,self.airfield,self.village,self.events,self.firms,self.plots,self.justice,self.medic,self.floors,self.cops,self.heist,self.beach,self.photos,self.pets,self.election,self.estate,self.stocks,self.family,self.motor,self.services,self.calls,self.market,self.couple,self.growing):self.step(part.advance,dt)
         self.step(self.gigs.advance,dt)
         self.step(self.town.advance,dt)
         self.step(self.phone.advance,dt)
@@ -668,7 +672,7 @@ class World:
     def personal(self,name):
         player,user=self.online[name],self.data['accounts'][name]
         return dict(draft=player['draft'] and player['draft']['note'],stay=self.hotel.snapshot(name),floor=self.floors.snapshot(name),phone=self.phone.snapshot(name),mail=self.phone.mail(name),life=self.life.snapshot(name),law=self.crime.snapshot(name),gig=self.medic.task(name) or self.cops.task(name) or self.heist.task(name) or self.justice.task(name) or self.events.task(name) or self.gigs.snapshot(name) or self.service.snapshot(name) or self.rides.snapshot(name) or self.market.task(name),event=self.events.snapshot(name),
-            adm=self.admin.snapshot(name),team=self.admin.staff(name),jail=self.prison.snapshot(name),cine=self.cinema.snapshot(name),court=self.justice.snapshot(name),bank=self.heist.snapshot(name),beach=self.beach.snapshot(name),farm=self.farm.snapshot(name),cam=player['cam'],**self.scenes.snapshot(name),**self.holdup.snapshot(name),
+            adm=self.admin.snapshot(name),team=self.admin.staff(name),jail=self.prison.snapshot(name),cine=self.cinema.snapshot(name),court=self.justice.snapshot(name),bank=self.heist.snapshot(name),beach=self.beach.snapshot(name),farm=self.farm.snapshot(name),village=self.village.snapshot(name),cam=player['cam'],**self.scenes.snapshot(name),**self.holdup.snapshot(name),
             prompt=self.prompt(name),fuel=self.motor.snapshot(name),level=player['level'],car=player['car'],order=user['order'],fee=user['fee'],years=int(user['small']['idade']) if user['small'] else 0,cash=user['cash'],energy=player['energy'],msg=player['msg'],seq=player['seq'])
 
     def enjoy(self,name,p,dt,moving):
