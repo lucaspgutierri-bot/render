@@ -2,7 +2,7 @@
 from bisect import bisect_left,bisect_right
 from operator import itemgetter
 from math import sin, cos, pi, tan, hypot, sqrt, ceil, atan2
-from plan import STREETS_X, STREETS_Z, LANES_X, LANES_Z, NORTH, ROADS_Z, ROADS_X, BLOCKS, STORES, LIGHTS, TREES, CENTRES, BENCHES, OBJECTS, LOTS, RIDES, QUAY, PAD, BAY, COAST, RISE,BEACH,KIOSKS
+from plan import STREETS_X, STREETS_Z, LANES_X, LANES_Z, NORTH, ROADS_Z, ROADS_X, BLOCKS, STORES, LIGHTS, TREES, CENTRES, BENCHES, OBJECTS, LOTS, RIDES, QUAY, PAD, BAY, COAST, RISE,BEACH,KIOSKS, TUNEL,VALE,RUNWAY,HANGAR,PAREDE,farm_houses,morro_height
 import vale
 
 def clamp(x,low,high):
@@ -109,8 +109,9 @@ CAR=(HALF_W,HALF_L,2.65,4.85,22,-6,.575,12.2,4,'carro')
 SPECS=[CAR,(.42,1.05,1.45,7.4,27,-2,.62,13.0,2,'moto'),(1.25,4.7,5.6,2.9,16,-4,.7,8.5,9,'ônibus'),
     (1.15,3.0,3.6,3.7,17,-3.5,.55,2.6,4,'barco'),(1.3,4.4,0,6.5,26,-7,0,6.5,4,'helicóptero'),
     (1.04,2.8,3.5,5.4,25,-5,.56,11.4,4,'ambulância'),CAR[:4]+(29,)+CAR[5:9]+('viatura',),(.3,.9,1.1,3.4,8.6,-1.4,.7,9.0,1,'bicicleta'),
-    (1.15,3.6,4.3,3.3,18,-4,.62,9.0,2,'caminhão')]
-MOTO,BUS,BOAT,HELI,AMBULANCE,SQUAD,BIKE,TRUCK=1,2,3,4,5,6,7,8
+    (1.15,3.6,4.3,3.3,18,-4,.62,9.0,2,'caminhão'),(1.2,3.0,3.6,5.0,32,0,.6,6.0,2,'avião')]
+MOTO,BUS,BOAT,HELI,AMBULANCE,SQUAD,BIKE,TRUCK,PLANE=1,2,3,4,5,6,7,8,9
+SINK,ROTATE,CRUISE,CEILING=14.0,18.0,22.0,55.0   # the plane: falls under, leaves the ground at, holds by itself
 SKY=60.0         # highest a helicopter goes
 HIGH=2.5         # above this nothing on the street touches it
 DECKS=[Box(QUAY[0],(QUAY[1]+QUAY[2])/2,0,QUAY[3],(QUAY[2]-QUAY[1])/2),Box(PAD[0],PAD[1],0,PAD[2],PAD[2])]
@@ -139,6 +140,24 @@ def below(b,lots):
     for (x,z),l in zip(LOTS,lots):
         if l['step'] and b.overlaps(Box(x,z-2.1,0,4.46,4.56)):top=max(top,RISE*l['floors']+3)
     return top
+def runway(x,z,pad=0.0):return abs(x-RUNWAY[0])<=RUNWAY[2]+pad and abs(z-RUNWAY[1])<=RUNWAY[3]+pad
+
+def skies(x,z):
+    """Where the plane may be: the Valley, the way over the tunnel and the city."""
+    if x>=TUNEL[1]:return x<VALE[2]-6 and VALE[1]+6<z<VALE[3]-6
+    return x>=60 and -100<z<120 or hypot(x-BAY[0],z-BAY[1])<BAY[2]-10
+
+def terrain(b,lots):
+    """Height of what is under the plane."""
+    x,z=b.x,b.z
+    if x>=TUNEL[1]:
+        if any(abs(x-a)<w+b.w and abs(z-c)<d+b.w for a,c,w,d in farm_houses()+[HANGAR]):return 5.0
+        if abs(x-PAREDE[0])<PAREDE[2]+b.w and abs(z-PAREDE[1])<PAREDE[3]+b.w:return 12.5
+        if vale.tree(x,z,1.6):return 6.0
+        return morro_height(x,z)
+    if x>=TUNEL[0]:return 31.0
+    if hypot(x-BAY[0],z-BAY[1])+b.l>BAY[2]:return 0.0
+    return below(b,lots)
 WRECK=100
 
 def touchpoint(a,b):
@@ -370,6 +389,7 @@ class DriveCar(Body):
         self.vy=0.0
         self.spin=0.0       # rotor, from 0 to 1
         self.impact=0
+        self.forced=False    # the plane came down where it should not
         self.fuel=100.0     # tools/motor.py spends it
         self.soak=self.stall=0.0    # fast in a flooded street, and seconds with the engine dead
         self.place(x,z,a)
@@ -439,6 +459,7 @@ class DriveCar(Body):
                 if sim.contact(b,scene.people,ignore=self) or self.wall(b,scene.lots):self.wreck=1
                 else:self.place(*self.home)
             return
+        if self.kind==PLANE and not self.seat and self.y>0 and not self.riders:self.place(*self.home)
         if self.kind==HELI and not self.seat:
             # Nobody holds the stick: it comes down slowly where it is.
             self.spin=toward(self.spin,0,dt*.3)
@@ -459,8 +480,67 @@ class DriveCar(Body):
         self.push=[self.push[0]*k,self.push[1]*k]
 
     def street(self):return min(min(abs(self.box.x-x) for x in ROADS_X),min(abs(self.box.z-z) for z in ROADS_Z))<4.2
+    def soar(self,sim,p,scene,dt,expired):
+        """Plane: W and S push and brake, A and D turn, Space climbs (only fast enough) and C comes down."""
+        x,gas,_=p['move']
+        up=p['up']
+        gas=-gas
+        if expired:x=gas=up=0
+        if self.fire:gas,up=0,-1
+        if self.fuel<=0:gas=0
+        air=self.y>.05
+        if air:
+            want=0 if self.fire or self.fuel<=0 else SPECS[PLANE][4] if gas>0 else 15.0 if gas<0 else CRUISE
+            self.speed=toward(self.speed,want,dt*(5.0 if gas else 2.0))
+            self.vy=toward(self.vy,-6.0 if self.speed<SINK else up*(7.0 if up>0 else 4.5),dt*9)
+        else:
+            want=SPECS[PLANE][4] if gas>0 else 0
+            self.speed=toward(self.speed,want,dt*(5.5 if gas>0 else 10.0 if gas<0 else 2.5))
+            self.vy=0.0
+            if up>0 and self.speed>=ROTATE:
+                if p.get('wings'):self.y,self.vy,air=.1,5.0,True
+                elif p['msg']!=(text:='Sem licença de voo: faça a aula na pista.'):p.update(msg=text,seq=p['seq']+1)
+        self.brake=not air and self.speed<.1
+        self.steer=toward(self.steer,-x*(.9 if air else .7*min(1.0,abs(self.speed)/6)),dt*2.4)
+        a=(self.a+self.steer*dt+pi)%(2*pi)-pi
+        if air and not skies(self.box.x,self.box.z):
+            want=atan2(self.box.x-300,self.box.z-13)
+            a=(self.a+clamp((want-self.a+pi)%(2*pi)-pi,-1.5*dt,1.5*dt)+pi)%(2*pi)-pi
+        b=self.at(self.box.x-sin(a)*self.speed*dt,self.box.z-cos(a)*self.speed*dt,a)
+        if not air:
+            if self.wall(b,scene.lots) or sim.contact(b,scene.people,ignore=self):
+                if abs(self.speed)>4:
+                    self.impact+=1
+                    self.hurt(sim,abs(self.speed)*.6,b.x-b.l*b.s,b.z-b.l*b.c)
+                    sim.emit('crash',b.x,b.z,min(1,abs(self.speed)/16))
+                self.speed=0
+            else:self.a,self.box=a,b
+        else:
+            y=self.y+self.vy*dt
+            top=terrain(b,scene.lots) if skies(b.x,b.z) else 0.0
+            if top>y+.6:
+                # Flew into something: it loses all its speed and comes down.
+                self.impact+=1
+                self.hurt(sim,9,b.x-b.l*b.s,b.z-b.l*b.c)
+                sim.emit('crash',b.x,b.z,1)
+                self.speed=0
+                if y<.6:self.forced=True
+            else:
+                self.a,self.box=a,b
+                if y<=top:
+                    soft=self.vy>-5.6 and self.speed<=27 and abs(cos(a))<.45
+                    if top<.5 and soft and runway(b.x,b.z,1):
+                        y,self.vy=0.0,0.0
+                        if not expired:p.update(msg='Pousou! Freie com S.',seq=p['seq']+1)
+                    else:
+                        self.forced=True
+                        y,self.speed=max(0.0,top),0.0
+            self.y=clamp(y,0.0,CEILING)
+        p.update(x=self.box.x,z=self.box.z,a=self.a,walk=False,running=False)
+
     def drive(self,sim,p,scene,dt,expired):
         if self.kind==HELI:return self.fly(sim,p,scene,dt,expired)
+        if self.kind==PLANE:return self.soar(sim,p,scene,dt,expired)
         lots=scene.lots
         _,_,base,force,top,back,wheel,stop,_,_=self.spec
         x,gas,brake=p['move']
@@ -933,7 +1013,7 @@ class Mobility:
         if not driver:
             world.crime.tell(car.seat,f'{name} entrou de passageiro.')
             return f'Você vai de passageiro com {car.seat}.'
-        return ('Boa viagem!','Segure firme!','Siga as marcas e pare nos pontos.','Boa navegação! E lança a linha.','Espaço sobe, C desce.','Dirija com cuidado: tem gente esperando.','Viatura em patrulha.' if p['cop']=='policia' else 'Você roubou uma viatura!','Pedale à vontade: não gasta nada.','Siga a marca, encoste e carregue o caminhão.')[car.kind]
+        return ('Boa viagem!','Segure firme!','Siga as marcas e pare nos pontos.','Boa navegação! E lança a linha.','Espaço sobe, C desce.','Dirija com cuidado: tem gente esperando.','Viatura em patrulha.' if p['cop']=='policia' else 'Você roubou uma viatura!','Pedale à vontade: não gasta nada.','Siga a marca, encoste e carregue o caminhão.','W acelera; com velocidade, Espaço sobe. C desce, S freia.')[car.kind]
 
     def advance(self,world,dt,now):
         self.age+=dt

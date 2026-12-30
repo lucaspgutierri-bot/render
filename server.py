@@ -26,6 +26,7 @@ from rides import Rides
 from street import Street
 from farm import Farm
 from mount import Mount
+from airfield import Airfield
 import vale
 from events import Events
 from firms import Firms
@@ -60,7 +61,7 @@ from websockets.asyncio.server import serve
 DB = ROOT / 'local.json'
 WEB = ROOT.parent / 'web'
 STAGES = 5
-VERSION = 32      # snapshot format, the same in main.gd
+VERSION = 33      # snapshot format, the same in main.gd
 RATE = 1          # steps between snapshots; the public server uses 2
 
 def seal(key):
@@ -161,6 +162,7 @@ class World:
         self.valley=vale.Valley(self)
         self.farm=Farm(self)
         self.mount=Mount(self)
+        self.airfield=Airfield(self)
         self.events=Events(self)
         self.firms=Firms(self)
         self.plots=Plots(self)
@@ -232,7 +234,7 @@ class World:
         self.online[name] = dict(name=name,x=user['x'],z=user['z'],a=0,walk=False,
             shirt=user['shirt'],gesture='',duration=0,running=False,car=-1,
             down=0,v=[0.0,0.0],fall=0,trace=(user['x'],user['z']),
-            carry=user['carry'],energy=100,level=0,climb=None,move=(0,0,False),last=0,msg='',seq=0,key=seal(key),mod=mine)
+            carry=user['carry'],energy=100,level=0,climb=None,lesson=None,wings=False,move=(0,0,False),last=0,msg='',seq=0,key=seal(key),mod=mine)
         self.life.enter(self.online[name])
         self.phone.enter(self.online[name])
         self.hotel.enter(self.online[name])
@@ -619,7 +621,7 @@ class World:
         self.step(self.life.advance,dt)
         self.step(self.mobility.routine.advance,dt)
         self.step(self.crime.advance,dt)
-        for part in (self.scenes,self.prison,self.holdup,self.cases,self.service,self.cinema,self.rides,self.valley,self.farm,self.mount,self.events,self.firms,self.plots,self.justice,self.medic,self.floors,self.cops,self.heist,self.beach,self.photos,self.pets,self.election,self.estate,self.stocks,self.family,self.motor,self.services,self.calls,self.market,self.couple,self.growing):self.step(part.advance,dt)
+        for part in (self.scenes,self.prison,self.holdup,self.cases,self.service,self.cinema,self.rides,self.valley,self.farm,self.mount,self.airfield,self.events,self.firms,self.plots,self.justice,self.medic,self.floors,self.cops,self.heist,self.beach,self.photos,self.pets,self.election,self.estate,self.stocks,self.family,self.motor,self.services,self.calls,self.market,self.couple,self.growing):self.step(part.advance,dt)
         self.step(self.gigs.advance,dt)
         self.step(self.town.advance,dt)
         self.step(self.phone.advance,dt)

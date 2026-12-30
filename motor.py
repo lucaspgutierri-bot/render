@@ -4,12 +4,12 @@ car.fuel goes from 100 to 0 while somebody drives. u['cnh'] is the licence, u['p
 the licence is suspended, u['cover'] is how many seconds of insurance are left.
 """
 import random
-from mobility import CAR,SPECS,MOTO,AMBULANCE,SQUAD,BIKE
+from mobility import CAR,SPECS,MOTO,AMBULANCE,SQUAD,BIKE,PLANE
 
 DAY=3600.0
 EXAM,COVER,FINE,TOW,LIMIT=80,90,50,45,20
 DAYS=3
-TANK=(0,MOTO,AMBULANCE,SQUAD)
+TANK=(0,MOTO,AMBULANCE,SQUAD,PLANE)
 QUIZ=[('O sinal ficou amarelo e dá para parar com segurança. O que fazer?',['Parar','Acelerar','Buzinar']),
       ('Uma pessoa está na faixa, começando a atravessar. De quem é a vez?',['Da pessoa','Do carro','De quem buzinar']),
       ('Começou a chover forte. O que muda?',['Mais distância e menos velocidade','Nada','Só ligar o rádio']),
@@ -49,7 +49,7 @@ class Motor:
         if self.struck:self.struck(name)
         self.fault(name,7)
     def fault(self,name,points):
-        if name not in self.w.online or not self.car(name):return
+        if name not in self.w.online or not self.car(name) or self.car(name).kind==PLANE:return
         now=self.w.mobility.age
         if now-self.rest.get(name,-99)<45:return
         self.rest[name]=now

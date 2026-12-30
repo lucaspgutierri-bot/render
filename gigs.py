@@ -29,10 +29,12 @@ GIGS={
     'travessia':('Travessia a nado','','Contorne a boia',''),
     'estrelas':('Caça às estrelas','','Pegue a estrela','estrela'),
     'guia':('Guia da montanha','','Leve o grupo até este ponto','pessoa'),
+    'passeio':('Passeio panorâmico','','Voe até este ponto',''),
+    'cargaaerea':('Carga aérea','','Passe voando baixo e largue a carga',''),
     'patrulha':('Policial','police','Verifique o local','cone'),
 }
 AREA={'carteiro':24.0}
-PAY={'gari':13,'mutirao':5,'fiscal':25,'carteiro':19,'patrulha':19,'jardineiro':14,'encanador':22,'panfletos':11,'entregador':20,'fotografo':18,'guia':12}
+PAY={'gari':13,'mutirao':5,'fiscal':25,'carteiro':19,'patrulha':19,'jardineiro':14,'encanador':22,'panfletos':11,'entregador':20,'fotografo':18,'guia':12,'passeio':28,'cargaaerea':32}
 DOES={'gari':'build','mutirao':'build','jardineiro':'mexer','encanador':'mexer','fotografo':'foto'}
 # Something unexpected at one stop in four: text and what it is worth (0 to 2 times the stop); None adds a stop.
 SURPRISE={
@@ -130,7 +132,7 @@ class Gigs:
     def here(self,p):
         """True when E finishes the current stop."""
         g=p['gig']
-        return bool(g) and g['kind'] not in ('taxi','travessia','estrelas') and p['car']<0 and not p['level'] and dist(g['points'][g['i']],(p['x'],p['z']))<1.9
+        return bool(g) and g['kind'] not in ('taxi','travessia','estrelas','passeio','cargaaerea') and p['car']<0 and not p['level'] and dist(g['points'][g['i']],(p['x'],p['z']))<1.9
 
     def use(self,name):
         p,u=self.w.online[name],self.w.data['accounts'][name]
@@ -226,6 +228,7 @@ class Gigs:
         if g['kind']=='salva' and g['i']%2:text,prop='Leve a pessoa até a areia',''
         if g['kind']=='travessia' and g['i']==len(g['points'])-1:text='Volte nadando para a areia'
         if g['kind']=='carga' and g['i']:text='Entregue em '+self.w.firms.name(g['firm'])
+        if g['kind'] in ('passeio','cargaaerea') and g['i']==len(g['points'])-1:text='Pouse na pista e pare'
         if g['kind']=='taxi':
             if g['aboard']:text,prop='Leve ao destino',''
             elif self.w.online[name]['car']<0:text='Pegue um carro • F'
