@@ -9,7 +9,7 @@ and what comes after the arrest in prison.py.
 import math,random
 from collections import deque
 from plan import STORES,KINDS,POLICE,LOTS,VAULT
-from plan import ROADS_X,ROADS_Z
+from plan import ROADS_X,ROADS_Z,ROAD
 STREETS_X,STREETS_Z=sorted(ROADS_X),sorted(ROADS_Z)
 from mobility import Box
 from holdup import GUN,AMMO,MASK,ROUNDS
@@ -20,8 +20,11 @@ STEAL=('market','fashion','books','garden')      # shops with goods at hand
 
 def dist(a,b):return math.hypot(a[0]-b[0],a[1]-b[1])
 
+GATE=(95,13,True)        # where the road to the Valley leaves the city (plan.ROAD)
+
 def road(x,z):
     """Closest point on the street grid: (x, z, runs along x)."""
+    if x>104:return min(x,ROAD[2]),float(ROAD[1]),True
     sx=min(STREETS_X,key=lambda s:abs(s-x))
     sz=min(STREETS_Z,key=lambda s:abs(s-z))
     if abs(sx-x)<abs(sz-z):return sx,max(STREETS_Z[0],min(STREETS_Z[-1],z)),False
@@ -29,6 +32,11 @@ def road(x,z):
 
 def drive_path(a,b):
     """Points along the streets between two places that are already on them."""
+    # The Valley has one road: it is reached from the end of its street.
+    east=a[0]>104 or a[0]>95.5 and abs(a[1]-ROAD[1])<ROAD[3]     # already past the last corner
+    if east and b[0]>104:return [road(*b)[:2]]
+    if b[0]>104:return drive_path(a,GATE[:2])+[road(*b)[:2]]
+    if a[0]>104:return [GATE[:2]]+drive_path(GATE[:2],b)
     (ax,az,ah),(bx,bz,bh)=road(*a),road(*b)
     if ah==bh and (abs(az-bz)<.1 if ah else abs(ax-bx)<.1):return [(bx,bz)]
     def corners(x,z,along):

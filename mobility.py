@@ -3,6 +3,7 @@ from bisect import bisect_left,bisect_right
 from operator import itemgetter
 from math import sin, cos, pi, tan, hypot, sqrt, ceil, atan2
 from plan import STREETS_X, STREETS_Z, LANES_X, LANES_Z, NORTH, ROADS_Z, ROADS_X, BLOCKS, STORES, LIGHTS, TREES, CENTRES, BENCHES, OBJECTS, LOTS, RIDES, QUAY, PAD, BAY, COAST, RISE,BEACH,KIOSKS
+import vale
 
 def clamp(x,low,high):
     return min(high,max(low,x))
@@ -57,10 +58,12 @@ for i in range(85):
     else:POLES.append((-93+i%22*9,70 if i%2==0 else -144,.24))
 POLES.extend((x,z,.24) for x in (-152,102) for z in range(-142,-92,8))
 POLES.extend((x,z,.24) for x in range(-147,-97,9) for z in (70,-144))
+POLES[:]=[(x,z,r) for x,z,r in POLES if not (x>100 and abs(z-13)<6)]     # the road to the Valley
 
 BUILT=[]          # commercial plots with something on them (plots.py)
 def solid(b,lots):
-    if b.x-b.rx < -154 or b.x+b.rx >104 or b.z-b.rz < -146 or b.z+b.rz>72:return True
+    if b.x+b.rx>104:return vale.car(b)
+    if b.x-b.rx < -154 or b.z-b.rz < -146 or b.z+b.rz>72:return True
     if any(b.overlaps(v) for v in STATIC):return True
     if any(b.touches(x,z,r) for x,z,r in POLES):return True
     for (x,z),l in zip(LOTS,lots):

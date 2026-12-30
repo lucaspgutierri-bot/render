@@ -24,6 +24,7 @@ from cinema import Cinema
 from admin import Admin
 from rides import Rides
 from street import Street
+import vale
 from events import Events
 from firms import Firms
 from plots import Plots
@@ -57,7 +58,7 @@ from websockets.asyncio.server import serve
 DB = ROOT / 'local.json'
 WEB = ROOT.parent / 'web'
 STAGES = 5
-VERSION = 29      # snapshot format, the same in main.gd
+VERSION = 30      # snapshot format, the same in main.gd
 RATE = 1          # steps between snapshots; the public server uses 2
 
 def seal(key):
@@ -155,6 +156,7 @@ class World:
         self.admin=Admin(self)
         self.rides=Rides(self)
         self.street=Street(self)
+        self.valley=vale.Valley(self)
         self.events=Events(self)
         self.firms=Firms(self)
         self.plots=Plots(self)
@@ -543,6 +545,7 @@ class World:
             i=min(range(len(LOTS)),key=lambda j:math.hypot(x-LOTS[j][0],z-LOTS[j][1]+2))
             return self.house(self.data['lots'][i],level,x-LOTS[i][0],z-LOTS[i][1])
         if x>EDGE:return self.prison.solid(x,z)
+        if x>=104:return vale.solid(x,z)
         if z>71.5 and self.beach.solid(x,z) and not deck(x,z):return True
         if not (-154<x<104 and -146<z<72):return False if z>71.5 else not deck(x,z)
         if self.events.solid(x,z):return True
@@ -600,7 +603,7 @@ class World:
             run=run and not low and p['walk'] and not p['carry'] and p['sacks']<3 and p['energy']>2 and not self.life.weak(name)
             p['running']=run
             p['energy']=min(100,max(0,p['energy']+dt*(0 if p['quick'] else -15+self.data['accounts'][name]['fit']*.8 if run else 7)))
-            speed=(2.7 if p['carry'] else 13 if run and p['quick'] else 6 if run else 1.9 if low else 3.8)*(1-.07*p['sacks'])*self.beach.pace(p,run)*self.wade(p)*dt/max(1,math.hypot(dx,dz))
+            speed=(2.7 if p['carry'] else 13 if run and p['quick'] else 6 if run else 1.9 if low else 3.8)*(1-.07*p['sacks'])*self.beach.pace(p,run)*self.wade(p)*(.5 if self.valley.swimming(p) else 1)*dt/max(1,math.hypot(dx,dz))
             nx,nz=p['x']+dx*speed,p['z']+dz*speed
             free=lambda x,z:not self.blocked(x,z,p['level']) and (p['level'] or not self.mobility.blocked(x,z))
             before=p['x'],p['z']
@@ -612,7 +615,7 @@ class World:
         self.step(self.life.advance,dt)
         self.step(self.mobility.routine.advance,dt)
         self.step(self.crime.advance,dt)
-        for part in (self.scenes,self.prison,self.holdup,self.cases,self.service,self.cinema,self.rides,self.events,self.firms,self.plots,self.justice,self.medic,self.floors,self.cops,self.heist,self.beach,self.photos,self.pets,self.election,self.estate,self.stocks,self.family,self.motor,self.services,self.calls,self.market,self.couple,self.growing):self.step(part.advance,dt)
+        for part in (self.scenes,self.prison,self.holdup,self.cases,self.service,self.cinema,self.rides,self.valley,self.events,self.firms,self.plots,self.justice,self.medic,self.floors,self.cops,self.heist,self.beach,self.photos,self.pets,self.election,self.estate,self.stocks,self.family,self.motor,self.services,self.calls,self.market,self.couple,self.growing):self.step(part.advance,dt)
         self.step(self.gigs.advance,dt)
         self.step(self.town.advance,dt)
         self.step(self.phone.advance,dt)
