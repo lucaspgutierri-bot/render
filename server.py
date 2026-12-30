@@ -24,6 +24,7 @@ from cinema import Cinema
 from admin import Admin
 from rides import Rides
 from street import Street
+from farm import Farm
 import vale
 from events import Events
 from firms import Firms
@@ -58,7 +59,7 @@ from websockets.asyncio.server import serve
 DB = ROOT / 'local.json'
 WEB = ROOT.parent / 'web'
 STAGES = 5
-VERSION = 30      # snapshot format, the same in main.gd
+VERSION = 31      # snapshot format, the same in main.gd
 RATE = 1          # steps between snapshots; the public server uses 2
 
 def seal(key):
@@ -157,6 +158,7 @@ class World:
         self.rides=Rides(self)
         self.street=Street(self)
         self.valley=vale.Valley(self)
+        self.farm=Farm(self)
         self.events=Events(self)
         self.firms=Firms(self)
         self.plots=Plots(self)
@@ -615,7 +617,7 @@ class World:
         self.step(self.life.advance,dt)
         self.step(self.mobility.routine.advance,dt)
         self.step(self.crime.advance,dt)
-        for part in (self.scenes,self.prison,self.holdup,self.cases,self.service,self.cinema,self.rides,self.valley,self.events,self.firms,self.plots,self.justice,self.medic,self.floors,self.cops,self.heist,self.beach,self.photos,self.pets,self.election,self.estate,self.stocks,self.family,self.motor,self.services,self.calls,self.market,self.couple,self.growing):self.step(part.advance,dt)
+        for part in (self.scenes,self.prison,self.holdup,self.cases,self.service,self.cinema,self.rides,self.valley,self.farm,self.events,self.firms,self.plots,self.justice,self.medic,self.floors,self.cops,self.heist,self.beach,self.photos,self.pets,self.election,self.estate,self.stocks,self.family,self.motor,self.services,self.calls,self.market,self.couple,self.growing):self.step(part.advance,dt)
         self.step(self.gigs.advance,dt)
         self.step(self.town.advance,dt)
         self.step(self.phone.advance,dt)
@@ -662,7 +664,7 @@ class World:
     def personal(self,name):
         player,user=self.online[name],self.data['accounts'][name]
         return dict(draft=player['draft'] and player['draft']['note'],stay=self.hotel.snapshot(name),floor=self.floors.snapshot(name),phone=self.phone.snapshot(name),mail=self.phone.mail(name),life=self.life.snapshot(name),law=self.crime.snapshot(name),gig=self.medic.task(name) or self.cops.task(name) or self.heist.task(name) or self.justice.task(name) or self.events.task(name) or self.gigs.snapshot(name) or self.service.snapshot(name) or self.rides.snapshot(name) or self.market.task(name),event=self.events.snapshot(name),
-            adm=self.admin.snapshot(name),team=self.admin.staff(name),jail=self.prison.snapshot(name),cine=self.cinema.snapshot(name),court=self.justice.snapshot(name),bank=self.heist.snapshot(name),beach=self.beach.snapshot(name),cam=player['cam'],**self.scenes.snapshot(name),**self.holdup.snapshot(name),
+            adm=self.admin.snapshot(name),team=self.admin.staff(name),jail=self.prison.snapshot(name),cine=self.cinema.snapshot(name),court=self.justice.snapshot(name),bank=self.heist.snapshot(name),beach=self.beach.snapshot(name),farm=self.farm.snapshot(name),cam=player['cam'],**self.scenes.snapshot(name),**self.holdup.snapshot(name),
             prompt=self.prompt(name),fuel=self.motor.snapshot(name),level=player['level'],car=player['car'],order=user['order'],fee=user['fee'],years=int(user['small']['idade']) if user['small'] else 0,cash=user['cash'],energy=player['energy'],msg=player['msg'],seq=player['seq'])
 
     def enjoy(self,name,p,dt,moving):

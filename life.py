@@ -154,6 +154,8 @@ class Life:
         if p['car']>=0 or p['down']>0 or p['busy']>0 or p['evict'] or p['scene'] or p['task'] or p['hands'] or p['fly']:return None
         if p['cam']>=0:return 'cam',p['cam']
         if self.w.cinema.at(p):return 'sala',0
+        spot=self.w.farm.at(p)
+        if spot is not None:return 'sitio',spot
         if self.w.justice.at(p):return 'tribunal',0
         if self.w.heist.at(p):return None
         if p['level']>=SUITE:return ('quarto',0) if self.w.floors.spot(p) else None
@@ -202,6 +204,7 @@ class Life:
         if what=='prisao':return self.w.prison.menu(name)
         if what=='sala':return self.w.cinema.menu(name)
         if what=='quiosque':return self.w.beach.menu(name,i)
+        if what=='sitio':return self.w.farm.menu(name,i)
         if what=='tribunal':return self.w.justice.menu(name)
         if what=='assalto':return self.w.holdup.menu(name,i)
         if what=='cam':return dict(id=f'c{i}',title=f'Câmera {i+1} • {CAMS[i][5]}',hint='Câmeras',rows=[['cam_mais','Próxima câmera',''],['cam_menos','Câmera anterior',''],['cam_sair','Sair das câmeras','']])
@@ -320,6 +323,10 @@ class Life:
         if kind in ('prisao','sala','tribunal','assalto','cam'):
             if what=='abrir':return ''
             return self.w.prison.act(name,what) if kind=='prisao' else self.w.cinema.act(name,what) if kind=='sala' else self.w.justice.act(name,what) if kind=='tribunal' else self.w.holdup.act(name,what,i) if kind=='assalto' else self.w.cases.watch(name,what)
+        if kind=='sitio':
+            text='' if what=='abrir' else self.w.farm.act(name,what,i)
+            if text:self.w.save()
+            return text
         if kind=='quiosque':
             text='' if what=='abrir' else self.w.beach.act(name,what,i)
             if text:self.w.save()
