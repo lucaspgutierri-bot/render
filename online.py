@@ -11,6 +11,7 @@ ECO_STORE    address of the save function; empty keeps the city only in memory
 ECO_KEY      password shared with that function; it also hides the e-mails, so do not change it
 PORT         given by Render
 """
+from places import CITIES
 import asyncio,gzip,importlib.util,json,logging,os,signal,sys,time,traceback,urllib.error,urllib.request
 from collections import deque
 import account
@@ -149,7 +150,7 @@ def twin(server):
     other=importlib.util.module_from_spec(spec)
     sys.modules[spec.name]=other
     spec.loader.exec_module(other)
-    other.TITLE='Monte Sereno'
+    other.TITLE,other.PLACE=CITIES[1],1
     other.neighbour,server.neighbour=server,other
     return other
 
@@ -204,6 +205,7 @@ async def ready(server):
         server.world=server.World(None,data)
         server.world.admin.mode='online'
         server.world.strict=False
+        server.world.sister=lambda:server.neighbour
         server.vault.saved=server.world.data['seconds']
 
 def report():traceback.print_exc()

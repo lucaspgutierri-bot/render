@@ -69,7 +69,7 @@ class Market:
         """Answer to F beside a locked car."""
         w,u=self.w,self.user(name)
         if not u['gazua']:
-            return 'Trancado. Precisa de uma gazua.' if u['contato'] else 'Trancado. Dizem que um sujeito vende gazuas à noite, em um beco ao lado da '+STORES[SHOP][2]+'.'
+            return 'Trancado. Precisa de uma gazua.' if u['contato'] else 'Trancado. Dizem que um sujeito vende gazuas à noite, em um beco ao lado da '+self.w.firms.title(SHOP)+'.'
         low=w.online[name]['gesture']=='agachar'
         def seen(n):
             w.crime.raise_heat(n,1)

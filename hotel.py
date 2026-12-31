@@ -24,7 +24,7 @@ class Hotel:
     def setup(self,u):u.setdefault('hotel',None)
     def enter(self,p):p['evict']=False
     def user(self,name):return self.w.data['accounts'][name]
-    def title(self,j):return STORES[j][2]
+    def title(self,j):return self.w.firms.title(j)
 
     def refund(self,h):
         """Whole days that were paid and not used."""

@@ -77,7 +77,7 @@ class Gigs:
         if kind=='patrulha' and u['ficha']:return 'A polícia só contrata quem tem a ficha limpa.'
         if kind=='fiscal' and not u['diploma']:return 'Exige diploma Técnico. Estude na Faculdade, em uma livraria.'
         if p['work']>=0:return 'Termine o atendimento antes.'
-        if p['duty'] or p['cop'] and (kind!='patrulha' or p['cop']!='policia'):return 'Encerre o plantão antes.'
+        if p['duty'] or p['job2'] or p['cop'] and (kind!='patrulha' or p['cop']!='policia'):return 'Encerre o plantão antes.'
         if self.w.life.empty(u):return 'Você está sem forças. Coma, beba ou durma antes.'
         if u['heat']>=1:return 'Ninguém contrata alguém procurado pela polícia.'
         b=block(sx,sz)

@@ -40,12 +40,15 @@ class Airfield:
             level=self.w.life.level
             rows.append(['passeio','Passeio panorâmico',f"Nível {level(u,'passeio')}"])
             rows.append(['cargaaerea','Levar carga aos sítios',f"Nível {level(u,'cargaaerea')}"])
+        trip=next((m for m in self.w.extras if m.key=='travel'),None)
+        if trip and trip.sister() and not p['gig']:rows.append(['aviao','Voar para '+trip.other(),'150 EC'])
         return dict(id='a0',title='Pista de voo',hint='Pista',rows=rows)
 
     def act(self,name,what,k):
         p,u=self.w.online[name],self.w.data['accounts'][name]
         m=self.menu(name,k)
         if not m or what not in [r[0] for r in m['rows']]:return ''
+        if what=='aviao':return next(m for m in self.w.extras if m.key=='travel').leave_by(name,'aviao')
         if what=='licenca':
             if not self.w.life.pay(u,LESSON):return 'Saldo insuficiente.'
             p['lesson']=dict(n=0,ok=0,mix=self.random.sample(range(3),3))

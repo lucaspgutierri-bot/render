@@ -27,7 +27,7 @@ class Phone:
     def enter(self,p):p.update(phone=None,sent=0.0,code='')
     def app(self,at):
         """The module that draws and answers the screen `at`, for those that keep the same four functions."""
-        return next((m for m in (self.w.estate,self.w.stocks,self.w.family,self.w.motor,self.w.services,self.w.calls,self.w.market,self.w.couple,self.w.growing) if m.owns(at)),None)
+        return next((m for m in (self.w.estate,self.w.stocks,self.w.family,self.w.motor,self.w.services,self.w.calls,self.w.market,self.w.couple,self.w.growing,*self.w.extras) if m.owns(at)),None)
     def user(self,name):return self.w.data['accounts'][name]
     def mail(self,name):return sum(c['new'] for c in self.user(name)['chats'].values())
 
@@ -56,6 +56,8 @@ class Phone:
                 n=len(self.w.guard.open())
                 rows.append(['moderacao','Moderação',str(n) if n else ''])
             if u['contato']:rows.append(['mercado','Sombra',''])
+            rows.append(['mais','Mais',''])
+        elif at=='mais':title,rows='Mais',[r for m in self.w.extras for r in m.apps(name)][:12]
         elif self.w.photos.owns(at):
             title,note,rows,photo=self.w.photos.screen(name,at)
             if at=='postar':to='legenda'
@@ -169,7 +171,8 @@ class Phone:
             return ''
         if self.w.photos.owns(at):return self.w.photos.act(name,at,what)
         if self.app(at):
-            text=self.app(at).act(name,at,what)
+            m=self.app(at)
+            text=m.tap(name,at,what) if m in self.w.extras else m.act(name,at,what)
             self.w.save()
             return text
         if at=='bicho':
@@ -179,7 +182,7 @@ class Phone:
         if what=='denunciar' and at.startswith('m_'):
             p['phone']='d_'+at[2:]
             return ''
-        if at in ('home','contatos','mensagens','moderacao','pessoas','empresa') or what[:2] in ('g_','n_','v_','z_') and at[:2]=='f_' or what in ('aparelho','autos','eleicao','imoveis','familia','bolsa','transito') or what.startswith('a_'):
+        if at in ('home','mais','contatos','mensagens','moderacao','pessoas','empresa') or what[:2] in ('g_','n_','v_','z_') and at[:2]=='f_' or what in ('aparelho','autos','eleicao','imoveis','familia','bolsa','transito') or what.startswith('a_'):
             p.update(phone=what,code='')
             if what.startswith('m_') and what[2:] in u['chats']:u['chats'][what[2:]]['new']=0
             return ''

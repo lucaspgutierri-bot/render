@@ -10,6 +10,7 @@ from routine import Routine
 from crime import Crime
 from gigs import Gigs
 from town import Town
+import extras
 from weather import Weather,REPAIR
 from phone import Phone
 from hotel import Hotel
@@ -64,6 +65,7 @@ WEB = ROOT.parent / 'web'
 STAGES = 5
 VERSION = 34      # snapshot format, the same in main.gd
 RATE = 1          # steps between snapshots; the public server uses 2
+PLACE = 0         # which of the two cities this copy of the module runs (places.py)
 TITLE = ''        # name of the second city, written over the first one's in what is sent (online.py)
 neighbour = None  # the other city of the public server
 
@@ -139,6 +141,7 @@ class World:
             for k,v in (('draw',[]),('stock',0),('due',[])):lot.setdefault(k,v)
             lot.setdefault('open',[0]*lot['floors'])
         self.online = {}
+        self.place=PLACE
         self.data.setdefault('rules',dict(pay=1,police=True,sky=''))
         self.lanes = Traffic()
         self.life=Life(self)
@@ -190,6 +193,7 @@ class World:
         self.market=Market(self)
         self.couple=Couple(self)
         self.growing=Growing(self)
+        self.extras=extras.build(self)
         self.tick = 0
 
     def save(self):
@@ -225,7 +229,7 @@ class World:
         self.phone.setup(user)
         self.hotel.setup(user)
         self.guard.setup(user)
-        for part in (self.prison,self.holdup,self.cases,self.service,self.admin,self.justice,self.medic,self.heist,self.photos,self.pets,self.election,self.estate,self.stocks,self.family,self.motor,self.services,self.calls,self.market,self.couple,self.growing):part.setup(user)
+        for part in (self.prison,self.holdup,self.cases,self.service,self.admin,self.justice,self.medic,self.heist,self.photos,self.pets,self.election,self.estate,self.stocks,self.family,self.motor,self.services,self.calls,self.market,self.couple,self.growing,*self.extras):part.setup(user)
         if user['jail']>0:
             x,z=self.prison.world(*self.prison.cell(6))
             user.update(x=x,z=z,shirt=True)
@@ -242,7 +246,7 @@ class World:
         self.life.enter(self.online[name])
         self.phone.enter(self.online[name])
         self.hotel.enter(self.online[name])
-        for part in (self.scenes,self.prison,self.holdup,self.cases,self.service,self.cinema,self.admin,self.rides,self.events,self.firms,self.plots,self.justice,self.medic,self.floors,self.cops,self.heist,self.beach,self.photos,self.pets,self.election,self.estate,self.stocks,self.family,self.motor,self.services,self.calls,self.market,self.couple,self.growing):part.enter(self.online[name])
+        for part in (self.scenes,self.prison,self.holdup,self.cases,self.service,self.cinema,self.admin,self.rides,self.events,self.firms,self.plots,self.justice,self.medic,self.floors,self.cops,self.heist,self.beach,self.photos,self.pets,self.election,self.estate,self.stocks,self.family,self.motor,self.services,self.calls,self.market,self.couple,self.growing,*self.extras):part.enter(self.online[name])
         self.online[name].update(dress=user['jail']>0 or user['fuga'],cell=6 if user['jail']>0 else -1)
         return name
 
@@ -257,7 +261,9 @@ class World:
                 traceback.print_exc()
 
     def logout(self,name):
-        if name in self.online:self.settle(name)
+        if name in self.online:
+            self.settle(name)
+            for part in self.extras:part.leave(name)
         self.mobility.park(self,name,True)
         self.online.pop(name,None)
         self.save()
@@ -353,6 +359,8 @@ class World:
             if self.market.prompt(name,p):return self.market.use(name)
             if self.beach.first(p):return self.beach.sand(name)
             if self.weather.here(p):return self.weather.repair(name)
+            extra=self.extra(name)
+            if extra:return extra.use(name)
             near_door=self.reach(p)
             if near_door:return self.handle(name,p,*near_door)
             if self.drivers.prompt(name,p):return self.drivers.use(name)
@@ -537,6 +545,8 @@ class World:
         if self.market.prompt(name,p):return self.market.prompt(name,p)
         if self.beach.first(p):return self.beach.first(p)[1]
         if self.weather.here(p):return f'Religar a energia • +{REPAIR} EC'
+        extra=self.extra(name)
+        if extra:return extra.prompt(name)
         if self.street.prompt(name):return self.street.prompt(name)
         if self.village.prompt(name):return self.village.prompt(name)
         near=self.reach(p)
@@ -545,6 +555,16 @@ class World:
         l=self.data['lots'][i]
         if kind=='lift':return 'Elevador • '+('térreo' if (p['level']+1)%l['floors']==0 else f"{p['level']+2}º andar")
         return ('Fechar' if l['open'][p['level']]>>k&1 else 'Abrir')+' • '+plan(l)['doors'][k][3]
+
+    def extra(self,name):
+        """The activity of extras.py that the E button belongs to now, or None."""
+        return next((m for m in self.extras if m.prompt(name)),None)
+    def fun(self):return {m.key:m.wire() for m in self.extras if m.key}
+    def guise(self,name):
+        """The look everybody sees: a uniform may cover the player's own."""
+        look=self.data['accounts'][name]['look']
+        for m in self.extras:look=m.guise(name,look)
+        return look
 
     def cinema_of(self,j):return CINEMAS.index(j)
 
@@ -557,10 +577,10 @@ class World:
             i=min(range(len(LOTS)),key=lambda j:math.hypot(x-LOTS[j][0],z-LOTS[j][1]+2))
             return self.house(self.data['lots'][i],level,x-LOTS[i][0],z-LOTS[i][1])
         if x>EDGE:return self.prison.solid(x,z)
-        if x>=104:return vale.solid(x,z) or self.plots.solid(x,z)
+        if x>=104:return vale.solid(x,z) or self.plots.solid(x,z) or any(m.solid(x,z) for m in self.extras)
         if z>71.5 and self.beach.solid(x,z) and not deck(x,z):return True
         if not (-154<x<104 and -146<z<72):return False if z>71.5 else not deck(x,z)
-        if self.events.solid(x,z):return True
+        if self.events.solid(x,z) or any(m.solid(x,z) for m in self.extras):return True
         if self.plots.solid(x,z):return True
         cell=(int(x//4),int(z//4))
         near=GRID.get(cell)
@@ -627,7 +647,7 @@ class World:
         self.step(self.life.advance,dt)
         self.step(self.mobility.routine.advance,dt)
         self.step(self.crime.advance,dt)
-        for part in (self.scenes,self.prison,self.holdup,self.cases,self.service,self.cinema,self.rides,self.valley,self.farm,self.mount,self.airfield,self.village,self.events,self.firms,self.plots,self.justice,self.medic,self.floors,self.cops,self.heist,self.beach,self.photos,self.pets,self.election,self.estate,self.stocks,self.family,self.motor,self.services,self.calls,self.market,self.couple,self.growing):self.step(part.advance,dt)
+        for part in (self.scenes,self.prison,self.holdup,self.cases,self.service,self.cinema,self.rides,self.valley,self.farm,self.mount,self.airfield,self.village,self.events,self.firms,self.plots,self.justice,self.medic,self.floors,self.cops,self.heist,self.beach,self.photos,self.pets,self.election,self.estate,self.stocks,self.family,self.motor,self.services,self.calls,self.market,self.couple,self.growing,*self.extras):self.step(part.advance,dt)
         self.step(self.gigs.advance,dt)
         self.step(self.town.advance,dt)
         self.step(self.phone.advance,dt)
@@ -657,7 +677,7 @@ class World:
     def common(self):
         """What everybody receives in full, whatever the distance."""
         m=self.mobility
-        return dict(version=VERSION,bag=self.street.bag(),mount=self.mount.snapshot(),guards=self.hotel.guards(),weather=self.weather.snapshot(),town=self.town.snapshot(),chats=m.routine.snapshot(),
+        return dict(version=VERSION,fun=self.fun(),bag=self.street.bag(),mount=self.mount.snapshot(),guards=self.hotel.guards(),weather=self.weather.snapshot(),town=self.town.snapshot(),chats=m.routine.snapshot(),
             scars=m.scars(),police=m.police(),medics=self.medic.wire(),signs=self.firms.signs(),drivers=self.drivers.wire()|self.market.wire(),events=[e[1] for e in m.events],seconds=round(self.data['seconds'],2))
 
     def watching(self,name):
@@ -667,14 +687,14 @@ class World:
 
     def shared(self):
         """What everybody sees, whole. Used by the tests; the delivery uses common() and rows()."""
-        return dict(version=VERSION,bag=self.street.bag(),mount=self.mount.snapshot(),guards=self.hotel.guards(),weather=self.weather.snapshot(),town=self.town.snapshot(),signs=self.firms.signs(),drivers=self.drivers.wire()|self.market.wire(),medics=self.medic.wire(),pets={n:b.wire() for n,b in (self.pets.bodies|self.couple.wire()).items()},chats=self.mobility.routine.snapshot(),**self.mobility.snapshot(),
-            people=[{k:p[k] for k in ('name','x','z','a','walk','carry','gesture','shirt','running','car','fall','level','armed','mask','dress','cuffs')}|dict(gesture='evicted' if p['evict'] else p['gesture'] or ('phone' if p['phone'] is not None else ''),down=round(p['down'],2),look=self.data['accounts'][p['name']]['look']) for p in self.online.values()],
+        return dict(version=VERSION,fun=self.fun(),bag=self.street.bag(),mount=self.mount.snapshot(),guards=self.hotel.guards(),weather=self.weather.snapshot(),town=self.town.snapshot(),signs=self.firms.signs(),drivers=self.drivers.wire()|self.market.wire(),medics=self.medic.wire(),pets={n:b.wire() for n,b in (self.pets.bodies|self.couple.wire()).items()},chats=self.mobility.routine.snapshot(),**self.mobility.snapshot(),
+            people=[{k:p[k] for k in ('name','x','z','a','walk','carry','gesture','shirt','running','car','fall','level','armed','mask','dress','cuffs')}|dict(gesture='evicted' if p['evict'] else p['gesture'] or ('phone' if p['phone'] is not None else ''),down=round(p['down'],2),look=self.guise(p['name'])) for p in self.online.values()],
             lots=self.data['lots'],seconds=self.data['seconds'])
 
     def personal(self,name):
         player,user=self.online[name],self.data['accounts'][name]
-        return dict(draft=player['draft'] and player['draft']['note'],stay=self.hotel.snapshot(name),floor=self.floors.snapshot(name),phone=self.phone.snapshot(name),mail=self.phone.mail(name),life=self.life.snapshot(name),law=self.crime.snapshot(name),gig=self.medic.task(name) or self.cops.task(name) or self.heist.task(name) or self.justice.task(name) or self.events.task(name) or self.gigs.snapshot(name) or self.service.snapshot(name) or self.rides.snapshot(name) or self.market.task(name),event=self.events.snapshot(name),
-            adm=self.admin.snapshot(name),team=self.admin.staff(name),jail=self.prison.snapshot(name),cine=self.cinema.snapshot(name),court=self.justice.snapshot(name),bank=self.heist.snapshot(name),beach=self.beach.snapshot(name),farm=self.farm.snapshot(name),village=self.village.snapshot(name),cam=player['cam'],**self.scenes.snapshot(name),**self.holdup.snapshot(name),
+        return dict(draft=player['draft'] and player['draft']['note'],stay=self.hotel.snapshot(name),floor=self.floors.snapshot(name),phone=self.phone.snapshot(name),mail=self.phone.mail(name),life=self.life.snapshot(name),law=self.crime.snapshot(name),gig=self.medic.task(name) or self.cops.task(name) or self.heist.task(name) or self.justice.task(name) or self.events.task(name) or next((g for g in (m.task(name) for m in self.extras) if g),None) or self.gigs.snapshot(name) or self.service.snapshot(name) or self.rides.snapshot(name) or self.market.task(name),event=self.events.snapshot(name),
+            mine={m.key:v for m in self.extras for v in [m.snapshot(name)] if v is not None},adm=self.admin.snapshot(name),team=self.admin.staff(name),jail=self.prison.snapshot(name),cine=self.cinema.snapshot(name),court=self.justice.snapshot(name),bank=self.heist.snapshot(name),beach=self.beach.snapshot(name),farm=self.farm.snapshot(name),village=self.village.snapshot(name),cam=player['cam'],**self.scenes.snapshot(name),**self.holdup.snapshot(name),
             prompt=self.prompt(name),fuel=self.motor.snapshot(name),level=player['level'],car=player['car'],order=user['order'],fee=user['fee'],years=int(user['small']['idade']) if user['small'] else 0,cash=user['cash'],energy=player['energy'],msg=player['msg'],seq=player['seq'])
 
     def enjoy(self,name,p,dt,moving):
@@ -728,7 +748,7 @@ def rows(w):
     m=w.mobility
     return dict(
         people={n:(p['x'],p['z'],pack(person(p,w.data['accounts'][n]['kind'],int(w.data['accounts'][n]['small']['idade'])-5 if p['small'] and w.data['accounts'][n]['small'] else 0,w.data['accounts'][n]['order']>=0))) for n,p in w.online.items()},
-        cards={n:(0,0,pack(w.data['accounts'][n]['look'])) for n in w.online},
+        cards={n:(0,0,pack(w.guise(n))) for n in w.online},
         walkers={str(c.i):(c.x,c.z,pack(c.wire())) for c in m.crowd},
         fleet={str(i):(c.box.x,c.box.z,pack(c.wire())) for i,c in enumerate(m.fleet)},
         pets={n:(b.x,b.z,pack(b.wire())) for n,b in (w.pets.bodies|w.couple.wire()).items()},

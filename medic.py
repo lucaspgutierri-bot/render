@@ -87,7 +87,7 @@ class Medic:
         n=sum(1 for r in self.w.floors.beds if first<=r<first+STORIES*4)
         up=[['internacao','Subir à internação',f"{n} paciente{'s' if n!=1 else ''}"]]
         if p['duty']:return up+[['plantao_fim','Encerrar o plantão',f"{u['rescues']} resgates"]]
-        if p['gig'] or p['work']>=0 or p['cop']:return up
+        if p['gig'] or p['work']>=0 or p['cop'] or p['job2']:return up
         return up+[['plantao','Plantão de resgate','Socorrista' if u['diploma'] else 'Exige Técnico']]
 
     def act(self,name,what,j):
@@ -101,7 +101,7 @@ class Medic:
             return 'Plantão encerrado. Obrigado pelo cuidado!'
         if what=='plantao' and KINDS[j]=='clinic':
             if not u['diploma']:return 'Exige diploma Técnico. Estude na Faculdade, em uma livraria.'
-            if p['gig'] or p['work']>=0 or p['cop']:return 'Termine o outro trabalho antes.'
+            if p['gig'] or p['work']>=0 or p['cop'] or p['job2']:return 'Termine o outro trabalho antes.'
             if u['heat']>=1:return 'O hospital não aceita alguém procurado pela polícia.'
             p['duty']=True
             self.pause=min(self.pause,5.0)

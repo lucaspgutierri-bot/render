@@ -243,7 +243,7 @@ class Holdup:
         u.update(x=x,z=z)
         p.update(x=x,z=z,level=0,a=0)
         room=self.w.medic.admit(name,j)
-        p.update(msg=f"Você acordou em {STORES[j][2]}{', '+room if room else ''} • curativo {fee} EC",seq=p['seq']+1)
+        p.update(msg=f"Você acordou em {self.w.firms.title(j)}{', '+room if room else ''} • curativo {fee} EC",seq=p['seq']+1)
         self.w.save()
 
     # ------------------------------------------------------------- the menu

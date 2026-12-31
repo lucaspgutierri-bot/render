@@ -6,6 +6,7 @@ A shop only sells while its owner or somebody of the team is in the city.
 """
 import math,random,time
 import guard
+from places import SHOPS,PRICES
 from plan import STORES,KINDS,QUAY,PLOTS
 
 PRICE={'cafe':3500,'market':4200,'gym':4000,'gallery':3200,'garden':3200,'garage':4800,'build':4600}
@@ -30,6 +31,7 @@ class Firms:
     def __init__(self,world):
         self.w=world
         self.random=random.Random()
+        self.usual_names={str(j):[n,''] for j,n in SHOPS.items()} if world.place else {}
         self.all=world.data.setdefault('firms',{})
         self.wall=0.0
 
@@ -54,17 +56,20 @@ class Firms:
     def unit(self,j):return self.usual(j)*UNIT
     def cost(self,j,way):return round(LOT*self.unit(j)*way)
     def price(self,j,value):
+        if self.w.place and j>=0:value=round(value*PRICES.get(self.kind(j),1))
         f=self.of(j)
         return max(1,round(value*LEVELS[f['level']][1])) if f else value
     def rate(self,f):
         """Residents per second. A good reputation makes people care less about the price."""
         good=f['rep']/100
         return LEVELS[f['level']][1]**-(2.6-1.6*good)*(.6+.8*good)/SALE
-    def signs(self):return {j:[f['name'],f['owner']] for j,f in self.all.items() if int(j)<PLOT}
+    def signs(self):
+        """Names over the shops that are not those of the map: given by an owner or by the second city."""
+        return self.usual_names|{j:[f['name'],f['owner']] for j,f in self.all.items() if int(j)<PLOT}
 
     # ------------------------------------------ the city's shops and those the players built (plots.py)
     def kind(self,j):return self.w.plots.at(j)['kind'] if j>=PLOT else KINDS[j]
-    def title(self,j):return self.w.plots.title(j-PLOT) if j>=PLOT else STORES[j][2]
+    def title(self,j):return self.w.plots.title(j-PLOT) if j>=PLOT else self.usual_names.get(str(j),STORES[j][2:3])[0]
     def place(self,j):return PLOTS[j-PLOT] if j>=PLOT else STORES[j][:2]
     def value(self,j):return self.w.plots.value(j-PLOT) if j>=PLOT else PRICE[KINDS[j]]
     def trade(self,j):return j>=PLOT or KINDS[j] in PRICE

@@ -98,7 +98,7 @@ class Couple:
             rows=[['f_'+q,t,f'{c} EC' if c else ''] for q,(t,c,_,_) in CARE.items()] if k['wait']<=0 else []
             rows.append(['levar','Voltar para casa' if p['kid'] else 'Levar para passear',''])
             if p['kid'] and self.at_school(p):rows.append(['escola','Deixar na escola','Lição +35'])
-            return k['name'],note+'\nNa praça e na praia ela se diverte mais. A escola fica ao lado do '+STORES[SCHOOL-1][2]+'.',rows
+            return k['name'],note+'\nNa praça e na praia ela se diverte mais. A escola fica ao lado do '+self.w.firms.title(SCHOOL-1)+'.',rows
         m=u['par']
         if not m:return 'Nós dois','Vocês não estão juntos.',[]
         note=f"{STAGES[m['stage']]} com {m['who']} • carinho {round(m['v'])}/100."+('' if m['who'] in self.w.online else '\nFora da cidade agora.')

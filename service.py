@@ -62,7 +62,7 @@ class Service:
         if why:return why
         if self.w.firms.short(j):return 'A loja está sem estoque.'
         if j in self.shifts:return f'{self.worker(j)} já está atendendo aqui.'
-        if p['gig'] or p['work']>=0 or p['duty'] or p['cop']:return 'Termine o outro trabalho antes.'
+        if p['gig'] or p['work']>=0 or p['duty'] or p['cop'] or p['job2']:return 'Termine o outro trabalho antes.'
         self.shifts[j]=dict(name=name,queue=[],served=0,angry=0,gone=0.0,wait=1.0,tips=0,quick=0,done=0,part=0)
         p['work']=j
         return 'Você está atendendo. Siga a marca e entregue no balcão.'

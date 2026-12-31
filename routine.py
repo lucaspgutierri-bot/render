@@ -118,7 +118,7 @@ class Routine:
         a,b=shift(i)
         w=self.w.mobility.crowd[i]
         now='em visita' if w.visit else {'work':'em horário de trabalho','home':'indo para casa','stroll':'com tempo livre'}[self.wish(i)]
-        return f'Trabalha: {STORES[job(i)][2]}, {a}h às {b}h • {now}'
+        return f'Trabalha: {self.w.firms.title(job(i))}, {a}h às {b}h • {now}'
 
     # ------------------------------------------------------------- placing
     def settle(self):

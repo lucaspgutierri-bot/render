@@ -32,7 +32,7 @@ class Cases:
         for c in self.list:
             if c['by']==by and c['kind']==kind and self.now()-c['at']<20:return c
         seen=seen and not self.w.weather.out       # no power, no cameras
-        c=dict(id=self.list[-1]['id']+1 if self.list else 101,kind=kind,place=STORES[i][2] if where=='loja' else 'Casa' if where=='casa' else 'Rua',
+        c=dict(id=self.list[-1]['id']+1 if self.list else 101,kind=kind,place=self.w.firms.title(i) if where=='loja' else 'Casa' if where=='casa' else 'Rua',
             x=round(x,1),z=round(z,1),at=self.now(),victim=victim,by=by,seen=seen,near=[n for n in self.near(x,z) if n!=by],state='aberto',told='',left=0.0)
         self.list.append(c)
         del self.list[:-60]
@@ -198,4 +198,4 @@ class Cases:
         w.state,w.clock=4,7.0
         sim.emit('shout',w.x,w.z,1,0,w.i)
         from life import NAMES
-        for n in self.near(w.x,w.z):self.w.crime.tell(n,f'Pega ladrão! {NAMES[w.i]} saiu correndo de {STORES[j][2]}.')
+        for n in self.near(w.x,w.z):self.w.crime.tell(n,f'Pega ladrão! {NAMES[w.i]} saiu correndo de {self.w.firms.title(j)}.')

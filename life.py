@@ -114,7 +114,7 @@ class Life:
         u.setdefault('needs',[80.0]*6)
         for k,v in (('jobs',{}),('friends',{}),('food',0),('fit',0),('wish',0),('done',0)):u.setdefault(k,v)
 
-    def enter(self,p):p.update(talk=-1,said='',said_for=0,shift=None,fit=None,draft=None,busy=0,back=None,spoke=0,cheer=0,tab='',gig=None,held=0,calm=0)
+    def enter(self,p):p.update(talk=-1,said='',said_for=0,shift=None,fit=None,draft=None,busy=0,back=None,spoke=0,cheer=0,tab='',page=[-1,0],gig=None,held=0,calm=0)
 
     def weak(self,name):
         n=self.w.data['accounts'][name]['needs']
@@ -173,6 +173,9 @@ class Life:
             if c.room and c.state==0 and c.hold>0 and math.hypot(c.x-p['x'],c.z-p['z'])<3.8:return 'npc',p['talk']
         own=self.w.plots.place(p)
         if own:return own
+        for n,m in enumerate(self.w.extras):
+            k=m.at(p)
+            if k is not None:return 'extra',(n,k)
         k=self.w.beach.kiosk(p)
         if k>=0:return 'quiosque',k
         for j,(x,z,_,_) in enumerate(STORES):
@@ -205,6 +208,7 @@ class Life:
         what,i=at
         rows=[]
         crime=self.w.crime
+        if what=='extra':return self.w.extras[i[0]].menu(name,i[1])
         if what=='prisao':return self.w.prison.menu(name)
         if what=='sala':return self.w.cinema.menu(name)
         if what=='quiosque':return self.w.beach.menu(name,i)
@@ -234,8 +238,8 @@ class Life:
             if kind=='fashion':rows.append(['provador','Provar e comprar roupas','Ver peças'])
             if firm and firm[0][0]!='gerir':rows+=firm       # what is for sale keeps its number
             if i==COURT_AT:rows.append(['forum','Entrar no Fórum',self.w.justice.t and 'Julgamento hoje' or 'Visita'])
-            rows+=self.w.gigs.rows(name,i)+self.company(u,('shop',i))+crime.rows(name,what,i)
-            return dict(id=f's{i}',title=self.w.firms.name(i),hint='Serviços',rows=rows[:9])
+            rows+=self.w.gigs.rows(name,i)+[r for m in self.w.extras for r in m.rows(name,i)]+self.company(u,('shop',i))+crime.rows(name,what,i)
+            return dict(id=f's{i}',title=self.w.firms.name(i),hint='Serviços',rows=self.page(p,i,rows))
         if what=='home':
             lot=self.w.data['lots'][i]
             have=lot.get('furn',[])
@@ -286,6 +290,14 @@ class Life:
         rows+=crime.rows(name,'npc',i)
         if v>=20:title+=' • jeito '+MOODS[i%4]
         return dict(id=f'n{i}',title=title,hint='Falar com '+NAMES[i],rows=rows,bond=v,note=self.w.mobility.routine.note(i))
+
+    def page(self,p,i,rows):
+        """At most nine rows on the screen. The last one turns the page."""
+        if p['page'][0]!=i:p['page']=[i,0]
+        if len(rows)<=9:return rows
+        n=(len(rows)+7)//8
+        k=p['page'][1]%n
+        return rows[k*8:k*8+8]+[['pagina','Mais opções' if k<n-1 else 'Voltar ao começo',f'{k+1} de {n}']]
 
     def tenant(self,lot,level):return NAMES[27+(lot*3+level)%13]
 
@@ -345,8 +357,16 @@ class Life:
             text='' if what=='abrir' else self.w.beach.act(name,what,i)
             if text:self.w.save()
             return text
+        if kind=='extra':
+            text='' if what=='abrir' else self.w.extras[i[0]].act(name,what,i[1])
+            if text:self.w.save()
+            return text
+        if what=='pagina':
+            p['page'][1]+=1
+            return ''
         if what=='abrir':
             p['tab']=''
+            p['page']=[-1,0]
             if kind=='npc':
                 if p['talk']!=i:p.update(said='',said_for=0)
                 p['talk']=i
@@ -374,6 +394,11 @@ class Life:
             if what=='forum' and i==COURT_AT and not p['carry']:return self.w.justice.visit(name)
             if what[:5]=='cura_':return self.w.medic.treat(name,what,i)
             if what[:7]=='plantao' or what=='internacao':return self.w.medic.act(name,what,i) or ''
+            for m in self.w.extras:
+                text=m.shop(name,what,i)
+                if text is not None:
+                    self.w.save()
+                    return text
             pet=self.w.pets.act(name,what,i)
             if pet is not None:
                 self.w.save()
