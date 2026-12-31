@@ -59,48 +59,76 @@ body {
 	align-items: center;
 	visibility: hidden;
 	overflow: hidden;
-	background: #16242e;
+	background: #2a0b3d;
 	font-family: 'Segoe UI', system-ui, Roboto, 'Noto Sans', Arial, sans-serif;
 	transition: opacity .6s;
 }
 
-/* deploy/capa.jpg, a picture of the city taken by tools/shot_cover.gd */
-#status-cover {
+/* The opening: pictures of the game (tools/trailer/arte.py) that move slowly and melt into each other.
+   While the city is built the page is frozen and only transform and opacity keep moving, so nothing else is animated. */
+.scene {
 	position: absolute;
 	inset: 0;
 	width: 100%;
 	height: 100%;
 	object-fit: cover;
-	object-position: 58% 50%;
+	opacity: 0;
+	will-change: transform, opacity;
+	animation: scene 30s linear infinite both;
+}
+
+/* The first one is there from the start; afterwards it takes its turn like the others. */
+#status-cover {
+	opacity: 1;
+	object-position: 34% 50%;
+	animation-name: first;
+}
+
+/* Each one appears over the one before, which leaves only when it is covered. The last one melts into the first. */
+@keyframes scene {
+	0% { opacity: 0; transform: scale(1.02); }
+	4%, 24% { opacity: 1; }
+	24.1% { opacity: 0; transform: scale(1.13); }
+	100% { opacity: 0; transform: scale(1.13); }
+}
+
+@keyframes first {
+	0% { opacity: 1; transform: scale(1.02); }
+	24% { opacity: 1; }
+	24.1% { opacity: 0; transform: scale(1.13); }
+	100% { opacity: 0; transform: scale(1.13); }
+}
+
+@keyframes last {
+	0% { opacity: 0; transform: scale(1.02); }
+	4%, 20% { opacity: 1; }
+	24% { opacity: 0; transform: scale(1.13); }
+	100% { opacity: 0; transform: scale(1.13); }
 }
 
 #status::after {
 	content: '';
 	position: absolute;
 	inset: 0;
-	background: linear-gradient(to bottom, rgba(8, 20, 32, .42), rgba(8, 20, 32, 0) 42%, rgba(8, 20, 32, 0) 62%, rgba(8, 20, 32, .82));
+	background: linear-gradient(to top, rgba(28, 6, 44, .85), rgba(40, 8, 58, 0) 30%), linear-gradient(to right, rgba(40, 8, 58, .55), rgba(40, 8, 58, 0) 55%);
 }
 
-#status h1 {
+#status-title {
 	position: absolute;
 	z-index: 1;
-	top: 9vh;
-	left: 6vw;
-	margin: 0;
-	color: #fff;
-	font-size: clamp(38px, 7.2vw, 104px);
-	font-weight: 800;
-	line-height: 1;
-	letter-spacing: -.03em;
-	text-shadow: 0 2px 24px rgba(4, 16, 30, .45);
+	left: 5vw;
+	top: 8vh;
+	width: min(46vw, 78vh, 760px);
+	animation: rise 1.4s cubic-bezier(.16, .8, .3, 1) both;
 }
 
-#status h1 small {
-	display: block;
-	margin-top: .5em;
-	font-size: .27em;
-	font-weight: 500;
-	letter-spacing: .01em;
+@keyframes rise {
+	0% { opacity: 0; transform: translateY(26px) scale(1.05); }
+	100% { opacity: 1; transform: none; }
+}
+
+@media (orientation: portrait) {
+	#status-title { width: 80vw; left: 6vw; top: 9vh; }
 }
 
 #status-progress, #status-notice {
@@ -110,29 +138,20 @@ body {
 #status-progress {
 	position: absolute;
 	z-index: 1;
-	left: 6vw;
-	bottom: 7vh;
-	width: 88vw;
-	height: 6px;
-	border: 0;
-	border-radius: 3px;
-	overflow: hidden;
-	appearance: none;
-	background: rgba(255, 255, 255, .28);
-	accent-color: #ffd23f;
+	left: 0;
+	bottom: 0;
+	width: 100%;
+	height: 5px;
+	background: rgba(255, 255, 255, .16);
 }
 
-#status-progress::-webkit-progress-bar {
-	background: transparent;
-}
-
-#status-progress::-webkit-progress-value {
-	background: #ffd23f;
-	border-radius: 3px;
-}
-
-#status-progress::-moz-progress-bar {
-	background: #ffd23f;
+#status-bar {
+	height: 100%;
+	background: linear-gradient(to right, #ff3f96, #ff8a4a 60%, #ffd65c);
+	transform: scaleX(0);
+	transform-origin: 0 50%;
+	transition: transform .4s;
+	will-change: transform;
 }
 
 #status-notice {
@@ -151,11 +170,12 @@ body {
 #status-note {
 	position: absolute;
 	z-index: 1;
-	left: 6vw;
-	right: 6vw;
-	bottom: calc(7vh + 18px);
-	color: #fff;
+	left: 5vw;
+	right: 5vw;
+	bottom: 6vh;
+	color: #ffe3ee;
 	font-size: 17px;
+	font-weight: 600;
 }
 		</style>
 		
@@ -170,9 +190,9 @@ body {
 		</noscript>
 
 		<div id="status">
-			<img id="status-cover" src="capa.jpg" alt="" fetchpriority="high">
-			<h1>EcoCoin Life 2<small>Porto Aurora e Monte Sereno</small></h1>
-			<progress id="status-progress"></progress>
+			<img class="scene" id="status-cover" src="capa.jpg" alt="" fetchpriority="high">
+			<img id="status-title" src="titulo.webp" alt="EcoCoin Life 2" fetchpriority="high">
+			<div id="status-progress"><div id="status-bar"></div></div>
 			<div id="status-notice"></div>
 			<div id="status-note"></div>
 		</div>
@@ -406,22 +426,34 @@ async function warmShaders(progress) {
 		text.forEach((code) => known.add(code));
 		// s marks what the engine links before the menu appears.
 		const first = pack.programs.filter((row) => row.s);
-		const limit = performance.now() + 90000;
-		let left = first.map(build);
-		while (left.length && performance.now() < limit) {
-			left = left.filter(working);
-			progress(1 - left.length / first.length);
-			await pause(40);
-		}
+		// Four at a time: all at once took no less and stopped the pictures of the opening for 16 s.
+		const four = async (rows, tell) => {
+			const limit = performance.now() + 90000;
+			let left = [];
+			for (let i = 0; (i < rows.length || left.length) && performance.now() < limit;) {
+				if (i < rows.length && left.length < 4) {
+					if (!used.has(keyOf(rows[i]))) left.push(build(rows[i]));
+					i++;
+					continue;
+				}
+				await pause(12);
+				left = left.filter(working);
+				tell((i - left.length) / rows.length);
+			}
+		};
+		await four(first, progress);
 		return async () => {
+			// e: the streets, needed as soon as the player enters. They are made while the name is typed.
+			await four(pack.programs.filter((row) => row.e), () => {});
+			window.ECO_RUAS = performance.now();
 			// One at a time and with rests: each one keeps up to three cores busy, and the
 			// city (solo/cidade.js) needs one. A program the game needs before its turn is
 			// simply compiled by linkProgram.
-			let night = pack.programs.filter((row) => row.n && !row.s).length;
+			let night = pack.programs.filter((row) => row.n && !row.s && !row.e).length;
 			const lamps = () => { if (night-- === 0) window.ECO_PRONTO = performance.now(); };
 			lamps();
 			for (const row of pack.programs) {
-				if (row.s) continue;
+				if (row.s || row.e) continue;
 				if (used.has(keyOf(row))) { if (row.n) lamps(); continue; }
 				const began = performance.now();
 				const p = build(row);
@@ -436,7 +468,7 @@ async function warmShaders(progress) {
 		return nothing;
 	}
 }
-const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":58223780,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":58361464,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
 const GODOT_THREADS_ENABLED = false;
 
 (function () {
@@ -527,13 +559,30 @@ const GODOT_THREADS_ENABLED = false;
 	} else {
 		setStatusMode('progress');
 		const note = document.getElementById('status-note');
-		note.textContent = 'Preparando os gráficos (a primeira vez demora mais)...';
-		// The engine and its data arrive while the graphics are compiled.
+		const bar = document.getElementById('status-bar');
+		note.textContent = 'Preparando a cidade...';
+		// The other pictures arrive after the first one and take turns, six seconds each.
+		['abre1', 'abre2', 'abre3', 'abre4'].forEach((name, i) => {
+			const scene = new Image();
+			scene.className = 'scene';
+			scene.alt = '';
+			scene.src = `${name}.jpg`;
+			scene.style.objectPosition = ['50% 50%', '46% 50%', '58% 50%', '40% 50%'][i];
+			const cover = document.getElementById('status-cover');
+			scene.decode().then(() => {
+				// In step with the first picture, however late this one is.
+				const clock = cover.getAnimations()[0];
+				scene.style.animationDelay = `${(i + 1) * 6 - (clock ? clock.currentTime / 1000 : 0)}s`;
+				scene.style.animationFillMode = 'none';
+				if (i === 3) scene.style.animationName = 'last';
+				// In their order, the later over the earlier.
+				scene.dataset.turn = i;
+				const after = [...document.querySelectorAll('.scene')].find((s) => Number(s.dataset.turn) > i);
+				(after || document.getElementById('status-title')).before(scene);
+			}).catch(() => {});
+		});
 		const share = { shaders: 0, files: 0 };
-		statusProgress.max = 1;
-		const show = () => {
-			statusProgress.value = (share.shaders + share.files) / 2;
-		};
+		const show = () => { bar.style.transform = `scaleX(${share.files * 0.2 + share.shaders * 0.3})`; };
 		const pack = GODOT_CONFIG['mainPack'] || `${GODOT_CONFIG['executable']}.pck`;
 		GODOT_CONFIG['onProgress'] = (current, total) => {
 			if (total > 0) share.files = current / total;
@@ -541,6 +590,7 @@ const GODOT_THREADS_ENABLED = false;
 		};
 		const engine = new Engine(GODOT_CONFIG);
 		let prepareRest = null;
+		let began = 0;
 		Promise.all([
 			engine.init(GODOT_CONFIG['executable']),
 			engine.preloadFile(pack, pack),
@@ -550,16 +600,24 @@ const GODOT_THREADS_ENABLED = false;
 			}),
 		]).then(([, , rest]) => {
 			prepareRest = rest;
-			note.textContent = 'Carregando a cidade...';
-			statusProgress.removeAttribute('value');
-			// Lets the browser paint the text before the engine takes over the page.
-			return new Promise((done) => requestAnimationFrame(() => setTimeout(done, 0)));
+			began = performance.now();
+			note.textContent = 'Entrando em Porto Aurora e Monte Sereno...';
+			// The page freezes now. The line goes on by itself, in the time this took on the last visit.
+			let last = 0;
+			try { last = Number(localStorage.getItem('eco_abertura')); } catch (err) { /* private window */ }
+			bar.animate([{ transform: 'scaleX(.5)' }, { transform: 'scaleX(.97)' }], { duration: last > 1000 && last < 120000 ? last : 16000, easing: 'cubic-bezier(.3, .5, .5, 1)', fill: 'forwards' });
+			// Lets the browser paint before the engine takes over the page.
+			return new Promise((done) => requestAnimationFrame(() => setTimeout(done, 60)));
 		}).then(() => {
 			return engine.start({ 'args': ['--main-pack', pack] });
 		}).then(() => {
+			// The city has to be on the canvas before the picture leaves it.
+			return new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(done))));
+		}).then(() => {
+			try { localStorage.setItem('eco_abertura', String(Math.round(performance.now() - began))); } catch (err) { /* private window */ }
 			setStatusMode('hidden');
 			prepareRest();
-		}, displayFailureNotice);
+		}).catch(displayFailureNotice);
 	}
 }());
 		</script>
