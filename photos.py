@@ -134,8 +134,9 @@ class Photos:
         self.w.life.add(u,{4:10,5:10})
         for n,q in self.w.online.items():
             if name in self.user(n)['segue'] and self.visible(n,r):q.update(msg=f'{name} publicou uma foto.',seq=q['seq']+1)
+        text=next((t for t in (m.shot(name,r) for m in self.w.extras if hasattr(m,'shot')) if t),'Foto publicada!')
         self.w.save()
-        return 'Foto publicada!'
+        return text
 
     def goal(self,name,shot):
         """How many residents will like it."""

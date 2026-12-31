@@ -21,6 +21,13 @@ ALL={
  'rico':('Primeiros 20 mil','Junte 20.000 EC',500,'Magnata'),
  'fuga':('Rota de fuga','Fuja da prisão',150,'Fugitivo'),
  'viajante':('Duas cidades','Viaje para a outra cidade',150,'Viajante'),
+ 'urso':('Rei do parque','Ganhe o urso gigante',150,'Rei do parque'),
+ 'voz':('Voz de ouro','Cante e junte 20 aplausos',150,'Estrela'),
+ 'casos':('Caso encerrado','Resolva 5 casos de detetive',300,'Detetive'),
+ 'furos':('Primeira página','Publique 10 fotos no jornal',300,'Repórter'),
+ 'ouro':('Dou-lhe três','Ganhe o carro dourado no leilão',200,'Colecionador'),
+ 'gangue':('Dono do pedaço','Mande em 5 bairros com a sua gangue',300,'Chefe'),
+ 'farol':('O farol acendeu','Termine a história do farol',300,'Guardião do farol'),
  'guia':('Bem-vindo','Termine o primeiro dia guiado',100,'Recém-chegado'),
 }
 class Badges(Extra):
@@ -54,6 +61,15 @@ class Badges(Extra):
         if k=='bicho':return bool(u['pet'])
         if k=='fama':return u['likes']>=50
         if k=='rico':return u['cash']+u['savings']>=20000
+        if k=='gangue':
+            g=next(m for m in w.extras if m.key=='gangs')
+            return bool(g.of(name)) and len(g.turf(g.of(name)))>=5
+        if k=='farol':return u['hist'][0]>=6
+        if k=='urso':return u['ursos']>0
+        if k=='voz':return u['palmas']>=20
+        if k=='casos':return u['casos']>=5
+        if k=='furos':return u['furos']>=10
+        if k=='ouro':return u['ouro']
         if k=='fuga':return bool(u['fuga'])
         if k=='guia':return u.get('guia')==-2
         return False

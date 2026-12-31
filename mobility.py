@@ -2,7 +2,7 @@
 from bisect import bisect_left,bisect_right
 from operator import itemgetter
 from math import sin, cos, pi, tan, hypot, sqrt, ceil, atan2
-from plan import STREETS_X, STREETS_Z, LANES_X, LANES_Z, NORTH, ROADS_Z, ROADS_X, BLOCKS, STORES, LIGHTS, TREES, CENTRES, BENCHES, OBJECTS, LOTS, RIDES, QUAY, PAD, BAY, COAST, RISE,BEACH,KIOSKS, TUNEL,VALE,RUNWAY,HANGAR,PAREDE,farm_houses,morro_height
+from plan import STREETS_X, STREETS_Z, LANES_X, LANES_Z, NORTH, ROADS_Z, ROADS_X, BLOCKS, STORES, LIGHTS, TREES, CENTRES, BENCHES, OBJECTS, LOTS, RIDES, QUAY, PAD, PARK, BAY, COAST, RISE,BEACH,KIOSKS, TUNEL,VALE,RUNWAY,HANGAR,PAREDE,farm_houses,morro_height
 import vale
 
 def clamp(x,low,high):
@@ -114,7 +114,7 @@ MOTO,BUS,BOAT,HELI,AMBULANCE,SQUAD,BIKE,TRUCK,PLANE=1,2,3,4,5,6,7,8,9
 SINK,ROTATE,CRUISE,CEILING=14.0,18.0,22.0,55.0   # the plane: falls under, leaves the ground at, holds by itself
 SKY=60.0         # highest a helicopter goes
 HIGH=2.5         # above this nothing on the street touches it
-DECKS=[Box(QUAY[0],(QUAY[1]+QUAY[2])/2,0,QUAY[3],(QUAY[2]-QUAY[1])/2),Box(PAD[0],PAD[1],0,PAD[2],PAD[2])]
+DECKS=[Box(QUAY[0],(QUAY[1]+QUAY[2])/2,0,QUAY[3],(QUAY[2]-QUAY[1])/2),Box(PAD[0],PAD[1],0,PAD[2],PAD[2]),Box((PARK[0]+PARK[2])/2,(PARK[1]+PARK[3])/2,0,(PARK[2]-PARK[0])/2,(PARK[3]-PARK[1])/2)]
 SHORE=Box((COAST[0]+COAST[2])/2,(COAST[1]+COAST[3])/2,0,(COAST[2]-COAST[0])/2,(COAST[3]-COAST[1])/2)
 ROOFS=[(Box(x,z+.25,0,6.42,5.33),5.6+(floors-1)*3.16) for x,z,_,floors in STORES]+[(Box(x,z,0,2.75,2.25),3.95) for x,z in KIOSKS]
 # Boats keep out of the bathing area.

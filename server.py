@@ -357,7 +357,7 @@ class World:
             if self.service.here(p):return self.service.use(name)
             if self.gigs.here(p):return self.gigs.use(name)
             if self.market.prompt(name,p):return self.market.use(name)
-            if self.beach.first(p):return self.beach.sand(name)
+            if self.shore(name,p):return self.beach.sand(name)
             if self.weather.here(p):return self.weather.repair(name)
             extra=self.extra(name)
             if extra:return extra.use(name)
@@ -543,7 +543,7 @@ class World:
         if self.gigs.here(p) and p['gig']['kind'] in ('ambulante','salva'):return self.beach.prompt(p)
         if self.gigs.here(p):return {'jardineiro':'Regar as plantas','encanador':'Fechar o vazamento','panfletos':'Entregar o panfleto','entregador':'Entregar o pedido','fotografo':'Tirar a foto','gari':'Recolher o lixo','mutirao':'Recolher o lixo','fiscal':'Vistoriar','carteiro':'Entregar','eletricista':'Consertar','patrulha':'Verificar','vila':'Entregar a encomenda','pericia':'Procurar pistas','carga':'Entregar as caixas' if p['gig']['i'] else 'Pegar as caixas'}[p['gig']['kind']]
         if self.market.prompt(name,p):return self.market.prompt(name,p)
-        if self.beach.first(p):return self.beach.first(p)[1]
+        if self.shore(name,p):return self.shore(name,p)[1]
         if self.weather.here(p):return f'Religar a energia • +{REPAIR} EC'
         extra=self.extra(name)
         if extra:return extra.prompt(name)
@@ -558,7 +558,10 @@ class World:
 
     def extra(self,name):
         """The activity of extras.py that the E button belongs to now, or None."""
-        return next((m for m in self.extras if m.prompt(name)),None)
+        return next((m for m in sorted(self.extras,key=lambda m:not m.first) if m.prompt(name)),None)
+    def shore(self,name,p):
+        """What the beach offers to E, unless something the player went there to do comes first."""
+        return None if any(m.first and m.prompt(name) for m in self.extras) else self.beach.first(p)
     def fun(self):return {m.key:m.wire() for m in self.extras if m.key}
     def guise(self,name):
         """The look everybody sees: a uniform may cover the player's own."""
@@ -579,7 +582,7 @@ class World:
         if x>EDGE:return self.prison.solid(x,z)
         if x>=104:return vale.solid(x,z) or self.plots.solid(x,z) or any(m.solid(x,z) for m in self.extras)
         if z>71.5 and self.beach.solid(x,z) and not deck(x,z):return True
-        if not (-154<x<104 and -146<z<72):return False if z>71.5 else not deck(x,z)
+        if not (-154<x<104 and -146<z<72):return any(m.solid(x,z) for m in self.extras) if z>71.5 else not deck(x,z)
         if self.events.solid(x,z) or any(m.solid(x,z) for m in self.extras):return True
         if self.plots.solid(x,z):return True
         cell=(int(x//4),int(z//4))
@@ -628,7 +631,7 @@ class World:
             p['duration']=max(0,p['duration']-dt)
             if p['duration']==0:p['gesture']=''
             if p['gesture'] in ('dancar','aplaudir','chao'):self.enjoy(name,p,dt,dx*dx+dz*dz>.01)
-            if p['gesture'] in ('build','sleep','deitado') or p['busy']>0 or p['scene'] or p['seat']>=0 or p['ice']>0 or p['climb'] is not None:dx=dz=0
+            if p['gesture'] in ('build','sleep','deitado') or p['busy']>0 or p['scene'] or p['seat']>=0 or p['ice']>0 or p['climb'] is not None or p['riding']:dx=dz=0
             if time.monotonic()-p['last']>.45:dx=dz=0
             p['walk']=dx*dx+dz*dz>.01
             low=p['gesture']=='agachar'

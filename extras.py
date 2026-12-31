@@ -3,6 +3,7 @@ of them in the same places (server.py, life.py and phone.py). A new activity onl
 
 class Extra:
     key=''                              # name of what it sends to everybody, inside `fun`
+    first=False        # True: its E button wins over castles, shells and the ball
     def __init__(self,world):self.w=world
     def setup(self,u):pass              # an account of an older city gets the new fields
     def enter(self,p):pass              # fields of whoever is online
@@ -52,4 +53,13 @@ def build(world):
     from travel import Travel
     from badges import Badges
     from guide import Guide
-    return [c(world) for c in (Fire,Ball,Travel,Badges,Guide)]
+    from tune import Tune
+    from park import Park
+    from auction import Auction
+    from sleuth import Sleuth
+    from gang import Gang
+    from story import Story
+    from daily import Daily
+    from treasure import Treasure
+    from table import Table
+    return [c(world) for c in (Fire,Ball,Travel,Badges,Guide,Tune,Park,Auction,Sleuth,Gang,Story,Daily,Treasure,Table)]
