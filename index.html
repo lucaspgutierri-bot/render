@@ -311,6 +311,65 @@ const pairKey = (v, f, t) => `${v}\u0000${f}\u0000${t ? JSON.stringify(t) : ''}`
 		return call.call(this, program);
 	});
 }
+// Three questions the engine repeats in every frame stop the page until the graphics card has caught up:
+// they took more than half of the frame. What was set through this page is remembered here instead.
+{
+	const proto = WebGL2RenderingContext.prototype;
+	const SCISSOR = 0x0C11, BOUND = 0x8CA6, READ = 0x8CA8, DRAW = 0x8CA9, COMPLETE = 0x8CD5;
+	const ids = new WeakMap();	// texture or renderbuffer -> number
+	const holds = new WeakMap();	// framebuffer -> what is attached to it
+	const good = new WeakMap();	// framebuffer -> sets of attachments the card already approved
+	let last = 0;
+	const id = (thing) => {
+		if (!thing) return 0;
+		if (!ids.has(thing)) ids.set(thing, ++last);
+		return ids.get(thing);
+	};
+	const wrap = (name, make) => { proto[name] = make(proto[name]); };
+	wrap('enable', (call) => function (cap) {
+		if (cap === SCISSOR) this.ecoScissor = true;
+		return call.call(this, cap);
+	});
+	wrap('disable', (call) => function (cap) {
+		if (cap === SCISSOR) this.ecoScissor = false;
+		return call.call(this, cap);
+	});
+	wrap('bindFramebuffer', (call) => function (target, frame) {
+		if (target !== READ) this.ecoDraw = frame;
+		if (target !== DRAW) this.ecoRead = frame;
+		return call.call(this, target, frame);
+	});
+	wrap('deleteFramebuffer', (call) => function (frame) {
+		if (frame && this.ecoDraw === frame) this.ecoDraw = null;
+		if (frame && this.ecoRead === frame) this.ecoRead = null;
+		return call.call(this, frame);
+	});
+	[['framebufferTexture2D', 3], ['framebufferTextureLayer', 2], ['framebufferRenderbuffer', 3]].forEach(([name, at]) => {
+		wrap(name, (call) => function (...a) {
+			const frame = a[0] === READ ? this.ecoRead : this.ecoDraw;
+			if (frame) {
+				if (!holds.has(frame)) holds.set(frame, {});
+				holds.get(frame)[a[1]] = `${id(a[at])}.${a.slice(2).filter((v, i) => i + 2 !== at).join('.')}`;
+			}
+			return call.apply(this, a);
+		});
+	});
+	wrap('getParameter', (call) => function (name) {
+		if (name === SCISSOR) return Boolean(this.ecoScissor);
+		if (name === BOUND) return this.ecoDraw || null;
+		return call.call(this, name);
+	});
+	wrap('checkFramebufferStatus', (call) => function (target) {
+		const frame = target === READ ? this.ecoRead : this.ecoDraw;
+		if (!frame) return call.call(this, target);
+		const key = JSON.stringify(holds.get(frame));
+		if (!good.has(frame)) good.set(frame, new Set());
+		if (good.get(frame).has(key)) return COMPLETE;
+		const answer = call.call(this, target);
+		if (answer === COMPLETE) good.get(frame).add(key);
+		return answer;
+	});
+}
 // Resolves when the programs of the menu are done. Returns a function that prepares the others.
 async function warmShaders(progress) {
 	const nothing = () => { window.ECO_PRONTO = 1; };
@@ -377,7 +436,7 @@ async function warmShaders(progress) {
 		return nothing;
 	}
 }
-const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":58223620,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":58223780,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
 const GODOT_THREADS_ENABLED = false;
 
 (function () {
