@@ -151,7 +151,14 @@
 		sent = { key, keep, auth };
 		box.querySelector('.erro').textContent = '';
 		box.querySelector('.forte').disabled = true;
-		box.querySelector('.forte').textContent = 'Entrando…';
+		// On a first visit the game waits for the graphics of the streets (streets_done in main.gd).
+		const tell = () => {
+			if (!sent) return;
+			const ready = window.ECO_RUAS || window.ECO_PRONTO;
+			box.querySelector('.forte').textContent = ready ? 'Entrando…' : 'Preparando as ruas da cidade…';
+			if (!ready) setTimeout(tell, 300);
+		};
+		tell();
 		window.ECO_CONTA.text = JSON.stringify({ name: read(localStorage, NAME), key, ...(auth ? { auth } : {}) });
 	}
 
