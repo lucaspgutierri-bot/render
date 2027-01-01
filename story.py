@@ -144,3 +144,8 @@ class Story(Extra):
         elif self.now(name) is None:note='O próximo capítulo começa amanhã.'
         else:note='O objetivo está marcado na rua.'
         return 'O Farol Apagado',note,[[f'info_{i}',f'{i+1}. {c[0]}' if i<=h[0] else f'{i+1}. ???','✓' if i<h[0] else 'agora' if i==h[0] else ''] for i,c in enumerate(CHAPTERS)]
+
+class Lighthouse(Extra):
+    """The lighthouse of the bay is dark for whoever has not ended the story (game/light.gd)."""
+    key='farol'
+    def snapshot(self,name):return 1 if self.user(name)['hist'][0]>=len(CHAPTERS) else None

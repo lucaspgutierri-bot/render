@@ -12,6 +12,7 @@ from firms import PLOT
 from plan import PLOTS,LOTS
 
 LAND=1200
+JARDIM_FROM=52                   # and from this one on, in Jardim Aurora
 VILLAGE_FROM=28                  # plots from this one on are in Vila do Rio
 # kind of goods (GOODS in life.py): name, price of the works
 TYPES={'cafe':('Café',900),'pizza':('Pizzaria',1300),'sorvete':('Sorveteria',1000),'market':('Mercadinho',1200),'barbearia':('Barbearia',1000),
@@ -161,9 +162,10 @@ class Plots:
     def tell(self,name,text):self.w.crime.tell(name,text)
     def title(self,i):
         kind=self.all[i]['kind']
+        if i>=JARDIM_FROM:return TYPES[kind][0]+' do Jardim'
         if i>=VILLAGE_FROM:return ('Posto' if kind=='garage' else TYPES[kind][0])+' da Vila'
         return TYPES[kind][0]+' da quadra %d'%(i//4+10)
-    def sign(self,i):return 'Posto' if i>=VILLAGE_FROM and self.all[i]['kind']=='garage' else TYPES[self.all[i]['kind']][0]
+    def sign(self,i):return 'Posto' if JARDIM_FROM>i>=VILLAGE_FROM and self.all[i]['kind']=='garage' else TYPES[self.all[i]['kind']][0]
     def value(self,i):return LAND+TYPES[self.all[i]['kind']][1]+600
     def open_(self,i):return self.all[i]['step']>=STAGES
 

@@ -2,7 +2,7 @@
 from bisect import bisect_left,bisect_right
 from operator import itemgetter
 from math import sin, cos, pi, tan, hypot, sqrt, ceil, atan2
-from plan import STREETS_X, STREETS_Z, LANES_X, LANES_Z, NORTH, ROADS_Z, ROADS_X, BLOCKS, STORES, LIGHTS, TREES, CENTRES, BENCHES, OBJECTS, LOTS, RIDES, QUAY, PAD, PARK, BAY, COAST, RISE,BEACH,KIOSKS, TUNEL,VALE,RUNWAY,HANGAR,PAREDE,farm_houses,morro_height
+from plan import LIGHTHOUSE,STREETS_X, STREETS_Z, LANES_X, LANES_Z, NORTH, ROADS_Z, ROADS_X, BLOCKS, STORES, LIGHTS, TREES, CENTRES, BENCHES, OBJECTS, LOTS, RIDES, QUAY, PAD, PARK, BAY, COAST, RISE,BEACH,KIOSKS, TUNEL,VALE,RUNWAY,HANGAR,PAREDE,farm_houses,morro_height
 import vale
 
 def clamp(x,low,high):
@@ -122,13 +122,14 @@ SWIM=Box((BEACH[0]+BEACH[2])/2,(BEACH[1]+BEACH[3])/2+.5,0,(BEACH[2]-BEACH[0])/2+
 
 def ashore(b):
     """A boat hits the coast, the quay or the foot of the mountains."""
-    return hypot(b.x-BAY[0],b.z-BAY[1])+b.l>BAY[2] or b.overlaps(SHORE) or b.overlaps(SWIM) or any(b.overlaps(d) for d in DECKS)
+    return hypot(b.x-BAY[0],b.z-BAY[1])+b.l>BAY[2] or b.overlaps(SHORE) or b.overlaps(SWIM) or any(b.overlaps(d) for d in DECKS) or b.touches(*LIGHTHOUSE[:3])
 
 def below(b,lots):
     """Height of whatever is under a helicopter. The sea counts as one metre: nobody lands on it."""
     if hypot(b.x-BAY[0],b.z-BAY[1])+b.l>BAY[2]:return 99.0
     top=0.0
     if not b.overlaps(SHORE) and not any(abs(b.x-d.x)<d.w and abs(b.z-d.z)<d.l for d in DECKS):top=1.0
+    if b.touches(*LIGHTHOUSE[:3]):top=LIGHTHOUSE[3]
     for v,h in ROOFS:
         if h>top and b.overlaps(v):top=h
     for v in STATIC[len(STORES):]:
@@ -153,6 +154,7 @@ def terrain(b,lots):
     if x>=TUNEL[1]:
         if any(abs(x-a)<w+b.w and abs(z-c)<d+b.w for a,c,w,d in farm_houses()+[HANGAR]):return 5.0
         if abs(x-PAREDE[0])<PAREDE[2]+b.w and abs(z-PAREDE[1])<PAREDE[3]+b.w:return 12.5
+        if any(abs(x-a)<w+b.w and abs(z-c)<d+b.w for a,c,w,d in vale.BUILT):return 14.0
         if vale.tree(x,z,1.6):return 6.0
         return morro_height(x,z)
     if x>=TUNEL[0]:return 31.0
@@ -204,7 +206,7 @@ class Body:
         """force is the closing speed in m/s."""
         if force<1.6 or self.wreck:return
         self.dent(x,z,force)
-        self.damage=min(WRECK if getattr(self,'kind',0)!=BIKE else 40,self.damage+1.05*max(0,force-1.6)**1.32)
+        self.damage=min(WRECK if getattr(self,'kind',0)!=BIKE else 40,self.damage+1.05*max(0,force-1.6)**1.32*getattr(self,'parts',(1,1,1,1))[3])
         if self.damage>=WRECK and not self.fire:self.fire=3.4
 
     def flags(self):
@@ -391,6 +393,8 @@ class DriveCar(Body):
         self.impact=0
         self.forced=False    # the plane came down where it should not
         self.fuel=100.0     # tools/motor.py spends it
+        self.parts=(1.0,1.0,1.0,1.0)  # top speed, push, grip and damage taken (tune.py)
+        self.electric,self.exhaust=False,1.4
         self.soak=self.stall=0.0    # fast in a flooded street, and seconds with the engine dead
         self.place(x,z,a)
 
@@ -559,7 +563,8 @@ class DriveCar(Body):
         self.brake=brake or self.speed*gas<-.15
         power=1-.45*self.damage/WRECK
         # A wet road needs almost twice the distance to stop.
-        grip=1-.42*sim.wet*(self.kind!=BOAT)
+        grip=1-.42*sim.wet*(self.kind!=BOAT)*self.parts[2]
+        top,force=top*self.parts[0],force*self.parts[1]
         if brake:self.speed=toward(self.speed,0,stop*grip*dt)
         elif abs(gas)>.05:
             self.speed+=dt*gas*(stop*.68*grip if self.brake else force*power*(1-.15*sim.wet) if gas>0 else force*.76)

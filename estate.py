@@ -230,7 +230,7 @@ class Estate:
             b[2]-=dt
             if b[2]>0:continue
             b[2]=DAY
-            b[0]+=self.cost(i)
+            b[0]+=round(self.cost(i)*(.3 if u.get('solar') else 1))
             if b[3] and self.w.life.pay(u,b[0]):
                 self.write(name,f'Luz e água pagas: -{b[0]} EC.')
                 b[:2]=[0,0]

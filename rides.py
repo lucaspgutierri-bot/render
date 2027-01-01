@@ -79,7 +79,7 @@ class Rides:
         if p['hook']>0:return
         p['hook']=0
         p['shoal'][2]+=1
-        what,pay,_=self.random.choices(FISH,[f[2] for f in FISH])[0]
+        what,pay,_=self.random.choices(FISH,[f[2] if f[1] else f[2]+self.w.eco.e['sea']*.7 for f in FISH])[0]
         pay=round(pay*self.w.town.bonus(self.w.data['accounts'][name]))
         self.w.data['accounts'][name]['cash']+=pay
         self.w.crime.tell(name,f'Você pescou {what}! +{pay} EC' if pay else f'Você pescou {what}.')

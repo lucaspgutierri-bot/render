@@ -62,7 +62,7 @@ class Firms:
     def rate(self,f):
         """Residents per second. A good reputation makes people care less about the price."""
         good=f['rep']/100
-        return LEVELS[f['level']][1]**-(2.6-1.6*good)*(.6+.8*good)/SALE
+        return LEVELS[f['level']][1]**-(2.6-1.6*good)*(.6+.8*good)/SALE*self.w.eco.trade()
     def signs(self):
         """Names over the shops that are not those of the map: given by an owner or by the second city."""
         return self.usual_names|{j:[f['name'],f['owner']] for j,f in self.all.items() if int(j)<PLOT}

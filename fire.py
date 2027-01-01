@@ -151,6 +151,11 @@ class Fire(Extra):
         for f in list(self.all):
             f['age']+=dt
             f['heat']=min(100,f['heat']+GROW*dt)
+            if f['heat']>25:
+                # Whoever strolls by runs from it, once for each fire.
+                for w in self.w.mobility.crowd:
+                    if w.state==0 and w.i not in f.setdefault('fled',set()) and math.hypot(w.x-f['x'],w.z-f['z'])<7:
+                        f['fled'].add(w.i);w.hold=0;w.scare(self.w.mobility)
             car=f['car']
             if car is not None:
                 f['x'],f['z']=car.box.x,car.box.z

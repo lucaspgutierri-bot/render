@@ -12,6 +12,8 @@ ALL={
  'roda':('Dê uma volta na roda-gigante',1,lambda u:u['voltas'],0),
  'achado':('Ache 2 coisas com o detector de metais',2,lambda u:u['achados'],0),
  'velha':('Ganhe uma partida de jogo da velha',1,lambda u:u['velha'],0),
+ 'arvore':('Plante uma árvore',1,lambda u:u['arvores'],1),
+ 'recicla':('Separe 4 recicláveis na lixeira certa',4,lambda u:u['reciclou'],1),
  'papo':('Converse com 3 moradores',3,talks,0),
  'trabalho':('Trabalhe até ganhar 30 de experiência',30,lambda u:sum(u['jobs'].values()),1),
  'entrega':('Faça 2 entregas',2,lambda u:u['entregas'],1),
@@ -19,7 +21,7 @@ ALL={
  'furo':('Publique uma foto no jornal',1,lambda u:u['furos'],1),
 }
 PAY,ALLPAY,STREAK=50,100,20
-BOARDS={'feitos':('Conquistas',lambda u:len(u['feitos'])),'gols':('Gols na praia',lambda u:u['gols']),'palmas':('Aplausos no palco',lambda u:u['palmas']),'casos':('Casos resolvidos',lambda u:u['casos']),
+BOARDS={'arvores':('Árvores plantadas',lambda u:u.get('arvores',0)),'feitos':('Conquistas',lambda u:len(u['feitos'])),'gols':('Gols na praia',lambda u:u['gols']),'palmas':('Aplausos no palco',lambda u:u['palmas']),'casos':('Casos resolvidos',lambda u:u['casos']),
         'furos':('Fotos no jornal',lambda u:u['furos']),'fogos':('Incêndios apagados',lambda u:u['fogos']),'velha':('Jogo da velha',lambda u:u['velha']),'seguidos':('Dias seguidos de desafios',lambda u:u['desafio'].get('row',0))}
 
 class Daily(Extra):
@@ -27,7 +29,7 @@ class Daily(Extra):
         super().__init__(world)
         self.wait=0.0
     def setup(self,u):
-        for k in ('cliques','cantou','patos','voltas','achados','velha'):u.setdefault(k,0)
+        for k in ('cliques','cantou','patos','voltas','achados','velha','arvores','reciclou'):u.setdefault(k,0)
         u.setdefault('desafio',{'day':-1,'row':0,'last':-9})
     def shot(self,name,photo):self.user(name)['cliques']+=1;return ''
 

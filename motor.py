@@ -38,7 +38,7 @@ class Motor:
         """The vehicle this player drives and that burns fuel, or None."""
         i=self.w.online[name]['car']
         c=self.w.mobility.fleet[i] if i>=0 else None
-        return c if c and c.seat==name and c.kind in TANK and not c.wreck else None
+        return c if c and c.seat==name and c.kind in TANK and not c.wreck and not c.electric else None
     def insured(self,name):return self.user(name)['cover']>0
 
     # ------------------------------------------------------------ fines

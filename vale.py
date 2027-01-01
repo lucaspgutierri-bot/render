@@ -4,6 +4,7 @@ import math
 from plan import VALE,ROAD,TUNEL,RIO,PASSARELA,VALE_TREES,river,farm_houses,PAREDE,MORRO,HANGAR
 
 TRUNK=.45
+BUILT=[]           # factories that stand (eco.py): x, z, half width, half depth
 CELLS={}
 for _x,_z in VALE_TREES:CELLS.setdefault((int(_x//8),int(_z//8)),[]).append((_x,_z))
 
@@ -25,7 +26,7 @@ def solid(x,z):
     """For somebody on foot east of x=104."""
     if x<TUNEL[1]:return abs(z-ROAD[1])>ROAD[3]-.25
     if not inside(x,z):return True
-    if any(abs(x-a)<w and abs(z-b)<d for a,b,w,d in farm_houses()+[PAREDE,HANGAR]):return True
+    if any(abs(x-a)<w and abs(z-b)<d for a,b,w,d in farm_houses()+[PAREDE,HANGAR]+BUILT):return True
     return tree(x,z,TRUNK)
 
 def car(b):
@@ -33,7 +34,7 @@ def car(b):
     if b.x-b.rx<TUNEL[1]:return abs(b.z-ROAD[1])+b.rz>ROAD[3]
     if not (inside(b.x-b.rx,b.z-b.rz) and inside(b.x+b.rx,b.z+b.rz)):return True
     if any(water(b.x+dx,b.z+dz) for dx in (-b.rx,b.rx) for dz in (-b.rz,b.rz)):return True
-    if any(abs(b.x-a)<w+b.rx and abs(b.z-c)<d+b.rz for a,c,w,d in farm_houses()+[PAREDE,HANGAR]):return True
+    if any(abs(b.x-a)<w+b.rx and abs(b.z-c)<d+b.rz for a,c,w,d in farm_houses()+[PAREDE,HANGAR]+BUILT):return True
     if math.hypot(b.x-MORRO[0],b.z-MORRO[1])<MORRO[2]:return True
     cx,cz=int(b.x//8),int(b.z//8)
     return any(b.touches(x,z,TRUNK) for i in (cx-1,cx,cx+1) for j in (cz-1,cz,cz+1) for x,z in CELLS.get((i,j),()))

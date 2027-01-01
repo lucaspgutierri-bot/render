@@ -325,7 +325,7 @@ class World:
         if op=='f':
             if p['down']>0:return 'Espere se levantar.'
             return self.mobility.board(self,name)
-        if p['car']>=0:return (self.motor.use(name) or self.rides.fish(name) if op=='e' else '') or 'Estacione e saia do veículo primeiro.'
+        if p['car']>=0:return (self.motor.use(name) or next((m.use(name) or ' ' for m in (self.eco,self.tune) if m.prompt(name)),'') or self.rides.fish(name) if op=='e' else '') or 'Estacione e saia do veículo primeiro.'
         if p['down']>0:return 'Espere se levantar.'
         def near(x,z,r=3):
             return math.hypot(p['x']-x,p['z']-z)<=r
@@ -527,7 +527,7 @@ class World:
         """Text of the E button when it is about a job, a door or an arrest."""
         p=self.online[name]
         if p['hurt']>1 and any(c['who']==name for c in self.medic.calls):return 'Ir direto ao hospital'
-        if p['car']>=0 and p['down']<=0:return self.motor.prompt(name)
+        if p['car']>=0 and p['down']<=0:return self.motor.prompt(name) or next((t for m in (self.eco,self.tune) if (t:=m.prompt(name))),'')
         if p['car']>=0 or p['down']>0 or p['evict'] or p['scene'] or p['task'] or p['fly']:return ''
         if self.data['accounts'][name]['jail']>0:return 'Fugir no barco' if self.prison.here(p) else ''
         if self.holdup.loot(p)>=0:return 'Pegar a sacola'
@@ -562,7 +562,7 @@ class World:
     def shore(self,name,p):
         """What the beach offers to E, unless something the player went there to do comes first."""
         return None if any(m.first and m.prompt(name) for m in self.extras) else self.beach.first(p)
-    def fun(self):return {m.key:m.wire() for m in self.extras if m.key}
+    def fun(self):return {m.key:m.wire() for m in self.extras if m.key and m.key!='eco'}      # eco is long and rarely changes: it goes alone
     def guise(self,name):
         """The look everybody sees: a uniform may cover the player's own."""
         look=self.data['accounts'][name]['look']
@@ -680,7 +680,7 @@ class World:
     def common(self):
         """What everybody receives in full, whatever the distance."""
         m=self.mobility
-        return dict(version=VERSION,fun=self.fun(),bag=self.street.bag(),mount=self.mount.snapshot(),guards=self.hotel.guards(),weather=self.weather.snapshot(),town=self.town.snapshot(),chats=m.routine.snapshot(),
+        return dict(version=VERSION,fun=self.fun(),eco=self.eco.wire(),bag=self.street.bag(),mount=self.mount.snapshot(),guards=self.hotel.guards(),weather=self.weather.snapshot(),town=self.town.snapshot(),chats=m.routine.snapshot(),
             scars=m.scars(),police=m.police(),medics=self.medic.wire(),signs=self.firms.signs(),drivers=self.drivers.wire()|self.market.wire(),events=[e[1] for e in m.events],seconds=round(self.data['seconds'],2))
 
     def watching(self,name):
@@ -690,7 +690,7 @@ class World:
 
     def shared(self):
         """What everybody sees, whole. Used by the tests; the delivery uses common() and rows()."""
-        return dict(version=VERSION,fun=self.fun(),bag=self.street.bag(),mount=self.mount.snapshot(),guards=self.hotel.guards(),weather=self.weather.snapshot(),town=self.town.snapshot(),signs=self.firms.signs(),drivers=self.drivers.wire()|self.market.wire(),medics=self.medic.wire(),pets={n:b.wire() for n,b in (self.pets.bodies|self.couple.wire()).items()},chats=self.mobility.routine.snapshot(),**self.mobility.snapshot(),
+        return dict(version=VERSION,fun=self.fun(),eco=self.eco.wire(),bag=self.street.bag(),mount=self.mount.snapshot(),guards=self.hotel.guards(),weather=self.weather.snapshot(),town=self.town.snapshot(),signs=self.firms.signs(),drivers=self.drivers.wire()|self.market.wire(),medics=self.medic.wire(),pets={n:b.wire() for n,b in (self.pets.bodies|self.couple.wire()).items()},chats=self.mobility.routine.snapshot(),**self.mobility.snapshot(),
             people=[{k:p[k] for k in ('name','x','z','a','walk','carry','gesture','shirt','running','car','fall','level','armed','mask','dress','cuffs')}|dict(gesture='evicted' if p['evict'] else p['gesture'] or ('phone' if p['phone'] is not None else ''),down=round(p['down'],2),look=self.guise(p['name'])) for p in self.online.values()],
             lots=self.data['lots'],seconds=self.data['seconds'])
 
@@ -888,7 +888,7 @@ async def handle(ws):
                 ready.add(name)
             elif m.get('op') in ('e','h','j','b','g','q','f','x','k','u','t','pulo','agachar') and time.monotonic()-last_action>.22:
                 last_action=time.monotonic()
-                p['msg']=world.action(name,m['op'])
+                p['msg']=(world.action(name,m['op']) or '').strip()
                 p['seq']+=1
                 ready.add(name)
     except (ValueError,LookupError,TypeError,TimeoutError,AttributeError,ArithmeticError,RecursionError) as e:

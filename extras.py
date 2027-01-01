@@ -58,8 +58,9 @@ def build(world):
     from auction import Auction
     from sleuth import Sleuth
     from gang import Gang
-    from story import Story
+    from story import Story,Lighthouse
     from daily import Daily
     from treasure import Treasure
     from table import Table
-    return [c(world) for c in (Fire,Ball,Travel,Badges,Guide,Tune,Park,Auction,Sleuth,Gang,Story,Daily,Treasure,Table)]
+    from eco import Eco
+    return [c(world) for c in (Fire,Ball,Travel,Badges,Guide,Tune,Park,Auction,Sleuth,Gang,Story,Lighthouse,Daily,Treasure,Table,Eco)]

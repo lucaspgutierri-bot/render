@@ -16,7 +16,8 @@ PLANS={
     'salario':('Trabalho valorizado','Todo trabalho paga 10% a mais'),
     'saude':('Saúde para todos','Consulta grátis na clínica'),
     'limpeza':('Cidade limpa','A cidade se limpa sozinha todo dia'),
-    'festas':('Cidade em festa','Mais eventos com prêmio')}
+    'festas':('Cidade em festa','Mais eventos com prêmio'),
+    'verde':('Cidade verde','Fábrica sem filtro paga multa todo dia e as árvores limpam mais')}
 CITY={'Dona Célia':'limpeza','Seu Nélson':'salario'}
 SPEND={'limpar':('Equipe de limpeza',200),'show':('Show na praça',300),'obra':('Verba para a próxima obra',250)}
 
